@@ -158,7 +158,6 @@ public partial class MainWindow
         // hotspots (CvsEvDock: media buttons + crown rotation buttons), so they
         // move together when the dock's physical side changes.
         _evDockPhysicallyConnected = dockPos != 0;
-        PnlHwCaptureBar.Visibility = _evDockPhysicallyConnected ? Visibility.Visible : Visibility.Collapsed;
         if (_evDockPhysicallyConnected)
         {
             // Align to the side where it is physically connected: 1=right, 2=left
@@ -236,6 +235,12 @@ public partial class MainWindow
     {
         GrdEvDock.Visibility = (_evDockPhysicallyConnected && !_customPaintMode)
             ? Visibility.Visible : Visibility.Collapsed;
+        // The crown's rotate buttons sit ABOVE the dock artwork (negative Canvas.Top, see
+        // CrownHotspots), and SpEvLayout clips to its own bounds (its LayoutTransform zoom gives
+        // it a layout clip), so with nothing above the dock they were cut off entirely. Reserve
+        // their strip at the top of the key column (22 px: CrownHotspots Y -14, height 16).
+        var m = GrdEvKeyColumn.Margin;
+        GrdEvKeyColumn.Margin = new Thickness(m.Left, GrdEvDock.Visibility == Visibility.Visible ? 23 : 0, m.Right, m.Bottom);
     }
 
     private void ApplyNumpadGap()

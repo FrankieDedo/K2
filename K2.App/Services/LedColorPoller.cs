@@ -177,7 +177,13 @@ internal sealed class LedColorPoller : IDisposable
 
         if (_macroPadEnabled && _macroPad.IsOpen)
         {
-            bool mpOk = MacroPadSdkNative.GetColorData(ref _mpColorBuf, _macroPadSlot);
+            // Skip the tick rather than stall the UI while a background init retry holds the SDK.
+            bool mpOk = false;
+            if (System.Threading.Monitor.TryEnter(MacroPadSdkNative.IoLock))
+            {
+                try { mpOk = MacroPadSdkNative.GetColorData(ref _mpColorBuf, _macroPadSlot); }
+                finally { System.Threading.Monitor.Exit(MacroPadSdkNative.IoLock); }
+            }
             if (diag)
                 App.WriteLog($"[LED-POLL] tick#{_diagCount} MP GetColorData={mpOk} slot={_macroPadSlot} colorNull={_mpColorBuf.color == null}");
             if (mpOk && _mpColorBuf.color != null)

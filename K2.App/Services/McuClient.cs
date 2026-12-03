@@ -65,12 +65,27 @@ internal static class McuClient
     }
 
     /// <summary>Presses and releases one Mackie Control button; <see cref="ModLinkGames.McuShift"/>
-    /// in <paramref name="mcu"/> holds the MCU Shift button around it.</summary>
-    internal static bool Press(int mcu)
+    /// in <paramref name="mcu"/> holds the MCU Shift button around it. With
+    /// <see cref="ModLinkGames.McuRotate"/> it is an encoder turn instead (V-Pot, Jog) of
+    /// <paramref name="steps"/> detents (sent as several messages past 15).</summary>
+    internal static bool Press(int mcu, int steps = 1)
     {
         lock (_gate)
         {
             if (!EnsureOpen()) return false;
+            if ((mcu & ModLinkGames.McuRotate) != 0)
+            {
+                // Relative encoder step: bit 6 = direction, low 4 bits = how many detents.
+                int left = Math.Clamp(steps, 1, ModLinkGames.StudioMaxSteps);
+                int cc = mcu & 0x7F, dir = (mcu & ModLinkGames.McuCcw) != 0 ? 0x40 : 0x00;
+                while (left > 0)
+                {
+                    int n = Math.Min(left, ModLinkGames.McuStepsPerMessage);
+                    Short(0xB0 | (cc << 8) | ((dir | n) << 16));
+                    left -= n;
+                }
+                return true;
+            }
             int note = mcu & 0x7F;
             bool shift = (mcu & ModLinkGames.McuShift) != 0;
             if (shift) Note(0x46, 127);
@@ -81,10 +96,11 @@ internal static class McuClient
         }
     }
 
-    private static void Note(int note, int velocity)
+    private static void Note(int note, int velocity) => Short(0x90 | (note << 8) | (velocity << 16));
+
+    private static void Short(int msg)
     {
-        uint msg = (uint)(0x90 | (note << 8) | (velocity << 16));
-        if (midiOutShortMsg(_out, msg) != 0) Close("MIDI output failed");
+        if (_out != IntPtr.Zero && midiOutShortMsg(_out, (uint)msg) != 0) Close("MIDI output failed");
     }
 
     // ------------------------------------------------------------------ ports

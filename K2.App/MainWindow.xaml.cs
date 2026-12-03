@@ -61,6 +61,12 @@ public partial class MainWindow : Window
 
         _macroPad.KeyEvent += OnMacroPadKey;
         _macroPad.DevicePlug += OnMacroPadPlug;
+        _macroPad.SlotRecovered += (_, id) => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_macroPad.IsOpen || CurrentDeviceId() != (int)id) return;
+            Log($"MacroPad {id} answers again -> re-applying profile and lighting");
+            ApplyCurrentMacroEffect();   // also switches the firmware to the current profile
+        });
         _macroPad.FirmwareProgress += OnMacroPadProgress;
 
         PreviewKeyDown += MainWindow_SuppressHardwareNavigationKeys;
@@ -625,6 +631,13 @@ public partial class MainWindow : Window
         var vis = connected ? Visibility.Visible : Visibility.Collapsed;
         if (tab.Visibility == vis) return;
         tab.Visibility = vis;
+        // Unplugged with a key held down: its up edge will never arrive.
+        if (!connected)
+        {
+            if (ReferenceEquals(tab, TabEverest)) _evEngine?.ReleaseAllHeld();
+            else if (ReferenceEquals(tab, TabEverest60)) _ev60Engine?.ReleaseAllHeld();
+            else if (ReferenceEquals(tab, TabMacroPad)) _engine?.ReleaseAllHeld();
+        }
         RefreshHomeTiles();
         if (connected || !ReferenceEquals(TcDevices.SelectedItem, tab)) return;
 
@@ -702,6 +715,10 @@ public partial class MainWindow : Window
             progressive++;
         }
 
+        // The active unit is gone: its key-ups will never come, lift what it was holding.
+        if (_activeMpDeviceId is int gone && !items.Any(x => x.SdkId == (uint)gone))
+            _engine?.ReleaseAllHeld();
+
         // Set active device (the MacroPad tab itself is static in XAML — only its
         // Visibility is dynamic, toggled below based on whether any unit is plugged)
         if (items.Count > 0)
@@ -712,6 +729,8 @@ public partial class MainWindow : Window
             // Refresh the key grid only if the MacroPad panel is currently visible
             if (PnlMacroPad.Visibility == Visibility.Visible)
                 CbDevice_SelectionChanged(this, null!);
+            else
+                EnsureMpBindingsLoaded((int)keep);
         }
         SetDeviceTabVisible(TabMacroPad, items.Count > 0);
 

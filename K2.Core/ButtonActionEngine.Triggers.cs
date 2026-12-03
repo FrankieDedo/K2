@@ -37,15 +37,24 @@ public sealed partial class ButtonActionEngine
 
     private static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    /// <summary>True while the named modifier is physically held on any keyboard.</summary>
-    public static bool IsModifierHeld(string modifier) => modifier switch
+    /// <summary>The modifiers physically held right now, left and right apart, in
+    /// <see cref="TriggerPayload.AllModifiers"/> order ("ctrl" = LEFT Ctrl here). AltGr is right Alt
+    /// plus a left Ctrl that Windows makes up for it: with right Alt down, left Ctrl is ignored, so
+    /// AltGr never reads as Ctrl.</summary>
+    public static List<string> HeldModifiers()
     {
-        "ctrl"  => IsDown(0x11),
-        "shift" => IsDown(0x10),
-        "alt"   => IsDown(0x12),
-        "win"   => IsDown(0x5B) || IsDown(0x5C),
-        _       => false,
-    };
+        bool ra = IsDown(0xA5);
+        var held = new List<string>(2);
+        if (IsDown(0xA2) && !ra) held.Add("ctrl");
+        if (IsDown(0xA0)) held.Add("shift");
+        if (IsDown(0xA4)) held.Add("alt");
+        if (IsDown(0x5B)) held.Add("win");
+        if (IsDown(0xA3)) held.Add("rctrl");
+        if (IsDown(0xA1)) held.Add("rshift");
+        if (ra)           held.Add("ralt");
+        if (IsDown(0x5C)) held.Add("rwin");
+        return held;
+    }
 
     private void PressTrigger(string value, int buttonIndex, bool momentary, bool releaseFollows)
     {
@@ -57,10 +66,11 @@ public sealed partial class ButtonActionEngine
         var p = TriggerPayload.Parse(value);
         if (p is null) { _host.Log($"[EXEC] button #{buttonIndex}: invalid trigger payload"); return; }
 
-        foreach (var mod in TriggerPayload.Modifiers)
+        var held = HeldModifiers();
+        if (TriggerPayload.PickModifier(held, p.RightSeparate, k => p.ModAction(k) is not null) is string mod
+            && p.ModAction(mod) is { } m)
         {
-            if (p.ModAction(mod) is not { } m || !IsModifierHeld(mod)) continue;
-            _host.Log($"[EXEC] button #{buttonIndex}: {mod} variant");
+            _host.Log($"[EXEC] button #{buttonIndex}: {mod} variant (held: {string.Join("+", held)})");
             Dispatch(m.Type, m.Value ?? "", buttonIndex, momentary);
             return;
         }

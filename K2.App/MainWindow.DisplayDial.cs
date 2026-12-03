@@ -725,14 +725,8 @@ public partial class MainWindow
         // Check before the file picker and crop: no point preparing a picture the dial
         // can't take.
         if (!EnsureDialResponsive()) return;
-        var dlg = new OpenFileDialog
-        {
-            Title  = Loc.Get("dial_load_image_title"),
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        string? cropped = ImageCropDialog.Show(this, dlg.FileName, W, H, Loc.Get("crop_title", W, H),
+        if (K2.Core.ImageImport.Pick(this, Loc.Get("dial_load_image_title")) is not string src) return;
+        string? cropped = ImageCropDialog.Show(this, src, W, H, Loc.Get("crop_title", W, H),
             dialFace: true);
         if (cropped is null) return;
         string picked = cropped;

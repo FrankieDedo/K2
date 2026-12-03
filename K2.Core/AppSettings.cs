@@ -61,6 +61,12 @@ public static class AppSettings
         public bool SyncLightingAcrossDevices { get; set; }
         // Default ON: game profiles are a feature you turn OFF, not one you opt into.
         public bool GameProfilesEnabled { get; set; } = true;
+        // Default OFF: it opens a port on the local network.
+        public bool TentEnabled { get; set; }
+        // Default ON: the Virtual Dial tab on phones and the "+" (add a VirtualPad) button are
+        // things you hide, not opt into.
+        public bool TentShowDial { get; set; } = true;
+        public bool TentShowAddButton { get; set; } = true;
         public SignalRgbMode SignalRgbMode { get; set; } = SignalRgbMode.Yield;
         public List<string> RecentExecPaths { get; set; } = new();
         public List<string> RecentFolderPaths { get; set; } = new();
@@ -252,6 +258,63 @@ public static class AppSettings
         {
             if (_data.GameProfilesEnabled == value) return;
             _data.GameProfilesEnabled = value;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Accept connections from the K2 Camping Tent phone app (a phone then shows up as
+    /// a virtual DisplayPad). OFF by default: while on, K2 listens on the local network
+    /// (see <c>K2.App.Services.Tent.TentServer</c>).</summary>
+    public static bool TentEnabled
+    {
+        get { EnsureLoaded(); return _data.TentEnabled; }
+    }
+
+    public static void SetTentEnabled(bool value)
+    {
+        EnsureLoaded();
+        lock (_lock)
+        {
+            if (_data.TentEnabled == value) return;
+            _data.TentEnabled = value;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Whether phones offer the Virtual Dial next to their VirtualPads.</summary>
+    public static bool TentShowDial
+    {
+        get { EnsureLoaded(); return _data.TentShowDial; }
+    }
+
+    public static void SetTentShowDial(bool value)
+    {
+        EnsureLoaded();
+        lock (_lock)
+        {
+            if (_data.TentShowDial == value) return;
+            _data.TentShowDial = value;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Whether the "+" button (add a VirtualPad to a phone) is shown in the top bar while
+    /// a phone or tablet is connected.</summary>
+    public static bool TentShowAddButton
+    {
+        get { EnsureLoaded(); return _data.TentShowAddButton; }
+    }
+
+    public static void SetTentShowAddButton(bool value)
+    {
+        EnsureLoaded();
+        lock (_lock)
+        {
+            if (_data.TentShowAddButton == value) return;
+            _data.TentShowAddButton = value;
             Save();
         }
         Changed?.Invoke();

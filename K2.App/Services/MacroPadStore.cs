@@ -371,19 +371,33 @@ ON CONFLICT(Key) DO UPDATE SET Value=excluded.Value";
 
     // ---------- hardware-matrix -> key-index map ----------
 
-    /// <summary>Saved <c>matrix -> key index</c> map for the device.</summary>
+    /// <summary>wMatrix codes the firmware reports for M1..M12, in key order (taken from a map
+    /// recorded on real hardware). The remap button is debug-only, so without this default a
+    /// fresh install has no map at all and every key press is ignored.</summary>
+    private static readonly int[] DefaultKeyMatrix =
+        { 8, 17, 26, 35, 44, 53, 62, 71, 80, 89, 98, 125 };
+
+    private static Dictionary<int, int> DefaultKeyMap()
+    {
+        var map = new Dictionary<int, int>();
+        for (int i = 0; i < DefaultKeyMatrix.Length; i++) map[DefaultKeyMatrix[i]] = i;
+        return map;
+    }
+
+    /// <summary><c>matrix -> key index</c> map for the device: the saved one, or the hardware
+    /// default when none (or an unreadable/empty one) is stored.</summary>
     public Dictionary<int, int> GetKeyMap(int deviceId)
     {
         var json = GetSetting($"device.{deviceId}.keymap");
-        if (string.IsNullOrWhiteSpace(json)) return new Dictionary<int, int>();
+        if (string.IsNullOrWhiteSpace(json)) return DefaultKeyMap();
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<int, int>>(json)
-                   ?? new Dictionary<int, int>();
+            var map = JsonSerializer.Deserialize<Dictionary<int, int>>(json);
+            return map is { Count: > 0 } ? map : DefaultKeyMap();
         }
         catch (JsonException)
         {
-            return new Dictionary<int, int>();
+            return DefaultKeyMap();
         }
     }
 

@@ -244,7 +244,10 @@ public partial class MainWindow
         // each extra frame costs a full pass over the wheel keys and made the animation stutter
         // (user report). Frames are rendered here, before the chain, so nothing but uploads sits
         // between them on the wire (they are cached on disk after the first opening anyway).
-        var frames = st.Zoom.Select(z => (z.Btn, Frame: WheelZoomFrame(z.Path, 0.5 * WheelIconScale, z.DirX, z.DirY, rotation))).ToList();
+        // A phone animates the zoom itself (told here which keys pop out of which): no frames.
+        bool phoneFx = _dpClient.WheelFx(devId, anchor, touched.Where(k => k != anchor), open: true);
+        var frames = (phoneFx ? new() : st.Zoom)
+            .Select(z => (z.Btn, Frame: WheelZoomFrame(z.Path, 0.5 * WheelIconScale, z.DirX, z.DirY, rotation))).ToList();
 
         var previous = _dpUploadChain.TryGetValue(devId, out var p) ? p : Task.CompletedTask;
         _dpUploadChain[devId] = previous.ContinueWith(_ =>
@@ -343,7 +346,9 @@ public partial class MainWindow
         int profile = DpSelectedDeviceId() == devId ? DpCurrentProfile() : _dpStore.GetCurrentProfile(devId);
         var rows = _dpStore.LoadPage(devId, profile, DpCurrentPageIdFor(devId));
         int rotation = st.Rotation;
-        var frames = st.Zoom.Select(z => (z.Btn, Frame: WheelZoomFrame(z.Path, 0.5 * WheelIconScale, z.DirX, z.DirY, rotation))).ToList();
+        bool phoneFx = _dpClient.WheelFx(devId, st.Anchor, st.Touched.Where(k => k != st.Anchor), open: false);
+        var frames = (phoneFx ? new() : st.Zoom)
+            .Select(z => (z.Btn, Frame: WheelZoomFrame(z.Path, 0.5 * WheelIconScale, z.DirX, z.DirY, rotation))).ToList();
 
         // What goes back on each key: a live painter repaints its own key once released; a GIF
         // loop simply resumes; anything else gets its page picture (or a blank).

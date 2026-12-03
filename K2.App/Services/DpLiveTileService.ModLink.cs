@@ -172,6 +172,12 @@ internal static partial class DpLiveTileService
             "tracknext"  => ("", "TRK ▶", StudioWhite),
             "flip"       => ("", "FLIP", StudioBlue),
             "globalview" => ("", "ALL", StudioBlue),
+            // Encoders: sp.vpotN.cw / .ccw / .push, sp.jog.cw / .ccw.
+            _ when id.StartsWith("vpot", StringComparison.Ordinal) && id.Length > 4
+                => ("", "V" + id[4] + (id.EndsWith(".push", StringComparison.Ordinal) ? " ●"
+                                     : id.EndsWith(".ccw", StringComparison.Ordinal) ? " ↺" : " ↻"), StudioBlue),
+            "jog.cw"  => ("", "JOG ↻", StudioWhite),
+            "jog.ccw" => ("", "JOG ↺", StudioWhite),
             _ when id.StartsWith("arm", StringComparison.Ordinal)    => ("", "R" + n, StudioRed),
             _ when id.StartsWith("solo", StringComparison.Ordinal)   => ("", "S" + n, StudioYellow),
             _ when id.StartsWith("mute", StringComparison.Ordinal)   => ("", "M" + n, StudioBlue),
@@ -186,6 +192,23 @@ internal static partial class DpLiveTileService
         ModLinkGames.Find(value) is { } hit
             ? Loc.Get(hit.Item.LocKey).ToUpper(CultureInfo.CurrentCulture)
             : "";
+
+    /// <summary>Sends one Studio Pro item over Mackie Control — a button press, or one encoder
+    /// detent. Also <see cref="ModLinkGames.StudioPress"/>, for every host but the DisplayPad
+    /// (the Everest crown); the Back key means nothing there and is ignored.</summary>
+    internal static void StudioPress(string value, Action<string> log)
+    {
+        if (ModLinkGames.Find(value) is not { Game.Midi: true } hit || hit.Item.Mcu is not { } mcu
+            || mcu == ModLinkGames.McuBack) return;
+        int steps = ModLinkGames.StudioParse(value)?.Steps ?? 1;
+        string what = (mcu & ModLinkGames.McuRotate) != 0
+            ? $"MCU CC 0x{mcu & 0x7F:X2} {((mcu & ModLinkGames.McuCcw) != 0 ? "ccw" : "cw")} x{steps}"
+            : $"MCU note 0x{mcu & 0xFF:X2}{((mcu & ModLinkGames.McuShift) != 0 ? " +Shift" : "")}";
+        log(McuClient.Press(mcu, steps)
+            ? $"[MODLINK] btn press -> {hit.Item.Value} sends {what}"
+            : $"[MODLINK] btn press -> {hit.Item.Value} not sent: {McuClient.LastError}");
+        ModLinkClient.PollSoon(hit.Game);
+    }
 
     /// <summary>A key press: the shortcut pinned on the key, else the player's real bind, else the
     /// game's shipped default. A reading with no control behind it presses nothing.</summary>
@@ -202,11 +225,7 @@ internal static partial class DpLiveTileService
                 StudioBackRequested?.Invoke(deviceId);
                 return;
             }
-            if (hit.Item.Mcu is { } note)
-                log(McuClient.Press(note)
-                    ? $"[MODLINK] btn press -> {hit.Item.Value} sends MCU note 0x{note & 0xFF:X2}{((note & ModLinkGames.McuShift) != 0 ? " +Shift" : "")}"
-                    : $"[MODLINK] btn press -> {hit.Item.Value} not sent: {McuClient.LastError}");
-            ModLinkClient.PollSoon(hit.Game);
+            StudioPress(value, log);
             return;
         }
 

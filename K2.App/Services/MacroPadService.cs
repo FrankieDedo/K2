@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace K2.App.Services;
 
@@ -36,6 +37,10 @@ public sealed class MacroPadService : IDisposable
 
     /// <summary>Device plugged / unplugged (<c>WM_DEVICE_PLUG</c> message).</summary>
     public event EventHandler<MacroPadPlugEventArgs>? DevicePlug;
+
+    /// <summary>A slot whose init had failed when lighting was applied now answers (raised on a
+    /// pool thread): the profile/effect writes lost meanwhile must be sent again.</summary>
+    public event EventHandler<uint>? SlotRecovered;
 
     /// <summary>Firmware update progress (<c>WM_FW_PROGRESS</c> message).</summary>
     public event EventHandler<MacroPadProgressEventArgs>? FirmwareProgress;
@@ -95,18 +100,38 @@ public sealed class MacroPadService : IDisposable
     public void Close()
     {
         if (!_opened) return;
+        _opened = false;   // first, so a background init retry stops before the driver goes away
         try { MacroPadSdkNative.CloseUSBDriver(); }
         catch (Exception ex) { App.WriteLog("[MacroPad.Close] threw: " + ex); }
-        _opened = false;
         // _keyCallback stays referenced as long as the service is alive: the SDK
         // might still have the pointer registered.
-        _initializedSlots.Clear();
+        lock (_initLock)
+        {
+            _session++;
+            _attemptedSlots.Clear();
+            _initializedSlots.Clear();
+            _retryingSlots.Clear();   // loops of the old session end by themselves (see _session)
+            _apOffPending.Clear();
+            _lightingLost.Clear();
+        }
         App.WriteLog("[MacroPad.Close] driver closed");
     }
 
     // ---- per-slot DLL state init ----------------------------------------
 
+    private readonly object _initLock = new();
+    /// <summary>Slots whose first init pass already ran (successful or not).</summary>
+    private readonly HashSet<uint> _attemptedSlots = new();
+    /// <summary>Slots whose init succeeded.</summary>
     private readonly HashSet<uint> _initializedSlots = new();
+    private readonly HashSet<uint> _retryingSlots = new();
+    /// <summary>Slots whose APEnable(false) was held back because SignalRGB owned the lighting;
+    /// sent the next time K2 applies lighting.</summary>
+    private readonly HashSet<uint> _apOffPending = new();
+    /// <summary>Slots K2 applied lighting to while they were not answering.</summary>
+    private readonly HashSet<uint> _lightingLost = new();
+    private int _session;
+    private static readonly int[] InitRetryDelaysMs = { 2000, 5000, 10000 };
 
     /// <summary>
     /// Replicates, per device slot, the initialization calls Base Camp makes
@@ -115,15 +140,104 @@ public sealed class MacroPadService : IDisposable
     /// the DLL's internal side effects prepare the state for ChangeEffect/
     /// ChangeBlockEffect"). MacroPad never had an equivalent: <c>Open()</c>
     /// only called <c>OpenUSBDriver</c>. Idempotent per slot (cheap to call
-    /// before every effect apply). Added 2026-07-09 after two rounds of
+    /// before every effect apply); if the device does not answer, it is retried in
+    /// background and on the next plug event. Added 2026-07-09 after two rounds of
     /// decompile-based fixes (ChangeBlockEffect routing, blittable EffData)
     /// left Wave/Tornado working but every other preset — "Off" included —
     /// still doing nothing: the remaining common factor with Everest's own
     /// history is exactly this missing one-time init.
     /// </summary>
-    internal void EnsureSlotInitialized(uint id)
+    /// <param name="lighting">True when the caller is about to write lighting, which must then be
+    /// sent again if the device only starts answering later (<see cref="SlotRecovered"/>).</param>
+    internal void EnsureSlotInitialized(uint id, bool lighting = false)
     {
-        if (!_initializedSlots.Add(id)) return;
+        bool first, apOff;
+        lock (_initLock)
+        {
+            first = _attemptedSlots.Add(id);
+            apOff = !first && _apOffPending.Contains(id);
+        }
+        if (apOff) LeaveApMode(id);
+        bool failed = first && !RunSlotInit(id);
+        if (lighting)
+            lock (_initLock) { if (!_initializedSlots.Contains(id)) _lightingLost.Add(id); }
+        if (failed) ScheduleInitRetry(id);
+    }
+
+    /// <summary>Called on every plug/unplug: forgets slots that went away (so a re-plug inits
+    /// them again) and retries, in background, the ones whose init never succeeded.</summary>
+    private void OnPlugChanged()
+    {
+        if (!_opened) return;
+        for (uint id = 1; id <= MaxDeviceCount; id++)
+        {
+            bool plugged = IsPlugged(id);
+            lock (_initLock)
+            {
+                if (!plugged)
+                {
+                    _attemptedSlots.Remove(id);
+                    _initializedSlots.Remove(id);
+                    _apOffPending.Remove(id);
+                    _lightingLost.Remove(id);
+                    continue;
+                }
+                if (_initializedSlots.Contains(id)) continue;
+            }
+            ScheduleInitRetry(id);
+        }
+    }
+
+    /// <summary>Background retries: a non-answering device blocks each SDK call for ~500 ms, so
+    /// this must stay off the UI thread. Bounded, and at most one loop per slot.</summary>
+    private void ScheduleInitRetry(uint id)
+    {
+        int session;
+        lock (_initLock)
+        {
+            if (!_retryingSlots.Add(id)) return;
+            session = _session;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (int delayMs in InitRetryDelaysMs)
+                {
+                    await Task.Delay(delayMs).ConfigureAwait(false);
+                    lock (_initLock)
+                    {
+                        if (!_opened || session != _session || _initializedSlots.Contains(id)) return;
+                    }
+                    if (!IsPlugged(id)) return;
+                    if (!RunSlotInit(id)) continue;
+                    bool lightingLost;
+                    lock (_initLock)
+                    {
+                        if (session != _session) return;
+                        // A slot K2 never tried to light is left alone (no flash write).
+                        _attemptedSlots.Add(id);
+                        lightingLost = _lightingLost.Remove(id);
+                    }
+                    if (lightingLost) SlotRecovered?.Invoke(this, id);
+                    return;
+                }
+                App.WriteLog($"[MacroPad.Init] id={id} still not answering, giving up until the next plug event");
+            }
+            catch (Exception ex) { App.WriteLog("[MacroPad.Init] retry threw: " + ex); }
+            finally
+            {
+                // Only this session's entry: after a Close/Open the slot may belong to a new loop.
+                lock (_initLock) { if (session == _session) _retryingSlots.Remove(id); }
+            }
+        });
+    }
+
+    /// <summary>One init pass. True = the firmware accepted <c>EnableKeyFunc</c>, i.e. it will
+    /// report key presses.</summary>
+    private bool RunSlotInit(uint id)
+    {
+        bool keyFunc = false;
 
         try
         {
@@ -144,13 +258,29 @@ public sealed class MacroPadService : IDisposable
 
         try
         {
-            bool ek = MacroPadSdkNative.EnableKeyFunc(true, id);
-            App.WriteLog($"[MacroPad.Init] id={id} EnableKeyFunc(true) -> {ek}");
+            keyFunc = MacroPadSdkNative.EnableKeyFunc(true, id);
+            App.WriteLog($"[MacroPad.Init] id={id} EnableKeyFunc(true) -> {keyFunc}");
         }
         catch (Exception ex) { App.WriteLog("[MacroPad.Init] EnableKeyFunc threw: " + ex); }
 
-        // Forces the firmware out of AP mode (may have been left in AP from a
-        // previous K2/BC session) — same rationale as Everest's InitDllState.
+        LeaveApMode(id);
+
+        if (keyFunc)
+            lock (_initLock) { _initializedSlots.Add(id); }
+        return keyFunc;
+    }
+
+    /// <summary>Forces the firmware out of AP mode (may have been left in AP from a previous K2/BC
+    /// session) — same rationale as Everest's InitDllState. It is a lighting write, so it waits
+    /// while SignalRGB owns the LEDs.</summary>
+    private void LeaveApMode(uint id)
+    {
+        if (SignalRgbGuard.BlockLighting("MacroPad.LeaveApMode"))
+        {
+            lock (_initLock) { _apOffPending.Add(id); }
+            return;
+        }
+        lock (_initLock) { _apOffPending.Remove(id); }
         try
         {
             bool ap = MacroPadSdkNative.APEnable(false, id);
@@ -394,7 +524,7 @@ public sealed class MacroPadService : IDisposable
                           int profile = 1)
     {
         if (SignalRgbGuard.BlockLighting("MacroPad.SetEffect")) return true;
-        EnsureSlotInitialized(id);
+        EnsureSlotInitialized(id, lighting: true);
 
         MacroPadSdkNative.FWColor C((byte, byte, byte) c) => new(c.Item1, c.Item2, c.Item3);
         var bright = QuantizeBrightness(brightness);
@@ -779,6 +909,7 @@ public sealed class MacroPadService : IDisposable
                 int w = wParam.ToInt32();
                 int l = lParam.ToInt32();
                 App.WriteLog($"[MacroPad.WM_DEVICE_PLUG] wParam={w} lParam={l}");
+                OnPlugChanged();
                 DevicePlug?.Invoke(this, new MacroPadPlugEventArgs(w, l));
                 break;
             }

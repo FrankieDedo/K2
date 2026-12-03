@@ -44,6 +44,9 @@ public sealed class EverestService : IDisposable
     /// Only populated when <see cref="UseNativeEngine"/> is true (see Open()).</summary>
     public event EventHandler<(int Button, bool Pressed)>? NumpadButtonEvent;
 
+    /// <summary>One crown detent (Display Dial in Custom mode); true = clockwise.</summary>
+    public event EventHandler<bool>? CrownTurnEvent;
+
     // Current profile cached from init: avoids calling GetFWInfo
     // repeatedly (each call is a HID packet that may collide with
     // the DLL's internal polling → native crash 0xC0000005 at +0x5133).
@@ -151,6 +154,7 @@ public sealed class EverestService : IDisposable
             }
             var pad = new EverestHidNative.Pad(path, App.WriteLog);
             pad.Open();
+            pad.CrownTurned += cw => CrownTurnEvent?.Invoke(this, cw);
             pad.NumpadButtonChanged += (btn, pressed) =>
             {
                 NumpadButtonEvent?.Invoke(this, (btn, pressed));

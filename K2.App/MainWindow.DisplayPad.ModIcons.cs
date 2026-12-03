@@ -33,8 +33,10 @@ public partial class MainWindow
     private static readonly TimeSpan ModIconSettle = TimeSpan.FromMilliseconds(120);
 
     private DispatcherTimer? _dpModIconTimer;
-    /// <summary>Modifier whose pictures are currently applied (null = none).</summary>
+    /// <summary>Held modifiers whose pictures are currently applied, as one "ctrl+ralt" key
+    /// (null = none); the list itself in <see cref="_dpModHeldList"/>.</summary>
     private string? _dpModHeld;
+    private List<string> _dpModHeldList = new();
     private string? _dpModCandidate;
     private DateTime _dpModCandidateSince;
     /// <summary>Per device: key → modifier picture currently on the panel in place of the page's.</summary>
@@ -47,22 +49,17 @@ public partial class MainWindow
         _dpModIconTimer.Start();
     }
 
-    private static string? DpHeldModifier()
-    {
-        foreach (var m in TriggerPayload.Modifiers)
-            if (ButtonActionEngine.IsModifierHeld(m)) return m;
-        return null;
-    }
-
     private void DpModIconTick()
     {
         if (_dpDeviceIds.Count == 0) return;
-        string? now = DpHeldModifier();
+        var heldList = ButtonActionEngine.HeldModifiers();
+        string? now = heldList.Count == 0 ? null : string.Join("+", heldList);
         if (now != _dpModCandidate) { _dpModCandidate = now; _dpModCandidateSince = DateTime.UtcNow; }
         string? target = now is null ? null
                        : DateTime.UtcNow - _dpModCandidateSince >= ModIconSettle ? now : _dpModHeld;
         if (target == _dpModHeld) return;
         _dpModHeld = target;
+        _dpModHeldList = target is null ? new List<string>() : target.Split('+').ToList();
         foreach (int id in _dpDeviceIds.ToList()) DpApplyModIcons(id);
     }
 
@@ -92,13 +89,18 @@ public partial class MainWindow
         int profile = DpSelectedDeviceId() == id ? DpCurrentProfile() : _dpStore.GetCurrentProfile(id);
         var rows = _dpStore.LoadPage(id, profile, DpCurrentPageIdFor(id));
         var want = new Dictionary<int, string>();
-        if (_dpModHeld is string mod)
+        if (_dpModHeld is not null)
         {
             foreach (var r in rows)
             {
                 if (r.IconSpec is null || !r.IconSpec.Contains("ModifierImages")) continue;
-                if (KeyIconSpec.FromJson(r.IconSpec)?.ModifierImages is not { } imgs
-                    || !imgs.TryGetValue(mod, out var path) || !File.Exists(path)) continue;
+                var spec = KeyIconSpec.FromJson(r.IconSpec);
+                if (spec?.ModifierImages is not { } imgs) continue;
+                // Same pick as the engine's: right keys mirror the left ones unless the key has
+                // its own right-hand pictures.
+                if (TriggerPayload.PickModifier(_dpModHeldList, spec.ModifierRightSeparate,
+                        k => imgs.TryGetValue(k, out var f) && File.Exists(f)) is not string mod) continue;
+                string path = imgs[mod];
                 if (DpKeyOwnedByOverlay(id, r.ButtonIndex, r.ImagePath)) continue;
                 want[r.ButtonIndex] = path;
             }

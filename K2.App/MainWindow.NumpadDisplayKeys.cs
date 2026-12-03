@@ -283,7 +283,13 @@ public partial class MainWindow
         EvRefreshNdkInKeyList();
         // Push the (possibly changed) action binding into the firmware so its default
         // action stops firing on this key — see EvSyncNdkBindingsToFw (MainWindow.Everest.cs).
-        EvSyncNdkBindingsToFw();
+        // Explicit assignment: always re-write this key's binding, even if the marker says
+        // it is unchanged (the firmware may have been reset behind K2's back).
+        // Always written right away behind the wait overlay — also when only the icon
+        // changed (it used to be deferred silently in the background), so the user sees
+        // a consistent "please wait" for every display-key edit.
+        _ndkBindWrittenThisSession.Remove((EvCurrentProfile(), keyIndex));
+        EvSyncNdkBindingsToFw(EvCurrentProfile(), Loc.Get("hw_busy_ndk_saving"));
         LogEverest($"[NDK] key={keyIndex} <- action={dlg.ActionType ?? "none"}, image {(dlg.ImageChanged ? "changed" : "unchanged")}");
     }
 
@@ -421,7 +427,7 @@ public partial class MainWindow
         _ndkUploadBusy = true;
         try
         {
-            bool ok = RunHwBusy(Loc.Get("hw_busy_uploading_image"), () =>
+            bool ok = RunHwBusy(Loc.Get("hw_busy_ndk_saving"), () =>
             {
                 // Never start a picture transfer on top of a pending debounced SaveFlash —
                 // the firmware answers nothing while it writes flash (see

@@ -23,11 +23,13 @@ public sealed class ModifierImageContext
     /// <summary>Renders an action's default key icon (type, value → PNG path), used to give a
     /// modifier a picture as soon as it gets an action and has none of its own yet.</summary>
     public Func<string, string?, string?>? RenderActionIcon { get; init; }
+    /// <summary>Right-hand modifiers have their own pictures (see KeyIconSpec.ModifierRightSeparate).</summary>
+    public bool RightSeparate { get; set; }
 
     public ModifierImageContext Clone() => new()
     {
         Images = new Dictionary<string, string>(Images), IconSize = IconSize, OutputDir = OutputDir,
-        RenderActionIcon = RenderActionIcon,
+        RenderActionIcon = RenderActionIcon, RightSeparate = RightSeparate,
     };
 }
 
@@ -47,6 +49,7 @@ public sealed class ModifiersWindow : Window
     private readonly ModifierImageContext? _images;
     private readonly IActionHost? _host;
     private readonly Dictionary<string, CheckBox> _enabled = new();
+    private readonly CheckBox _rightSeparate;
     /// <summary>Modifiers whose picture was made from their action in this session (and so
     /// follows it when the action changes, instead of being kept as a user choice).</summary>
     private readonly HashSet<string> _autoImage = new();
@@ -75,6 +78,22 @@ public sealed class ModifiersWindow : Window
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), Foreground = HintBrush,
         });
         foreach (var mod in TriggerPayload.Modifiers) root.Children.Add(BuildRow(mod));
+
+        // Right-hand modifiers: hidden (and acting like the left ones) unless asked for.
+        _rightSeparate = new CheckBox
+        {
+            Content = Loc.Get("dp_mod_right_separate"), ToolTip = Loc.Get("dp_mod_right_separate_tip"),
+            Margin = new Thickness(0, 4, 0, 8),
+            IsChecked = trigger?.RightSeparate == true || images?.RightSeparate == true,
+        };
+        root.Children.Add(_rightSeparate);
+        var rightRows = new StackPanel();
+        foreach (var mod in TriggerPayload.RightModifiers) rightRows.Children.Add(BuildRow(mod));
+        root.Children.Add(rightRows);
+        void SyncRight() => rightRows.Visibility = _rightSeparate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _rightSeparate.Checked += (_, _) => SyncRight();
+        _rightSeparate.Unchecked += (_, _) => SyncRight();
+        SyncRight();
         if (trigger is null)
             root.Children.Add(new TextBlock
             {
@@ -99,9 +118,13 @@ public sealed class ModifiersWindow : Window
 
     private void ClearDisabledRows()
     {
+        bool separate = _rightSeparate.IsChecked == true;
+        if (_trigger is not null) _trigger.RightSeparate = separate;
+        if (_images is not null) _images.RightSeparate = separate;
         foreach (var (mod, chk) in _enabled)
         {
-            if (chk.IsChecked == true) continue;
+            // Right rows hidden = right modifiers mirror the left ones: nothing of their own kept.
+            if (chk.IsChecked == true && (separate || !TriggerPayload.IsRight(mod))) continue;
             _trigger?.Mods.RemoveAll(m => string.Equals(m.Modifier, mod, StringComparison.OrdinalIgnoreCase));
             _images?.Images.Remove(mod);
         }
@@ -176,6 +199,21 @@ public sealed class ModifiersWindow : Window
             if (auto) _autoImage.Add(mod); else _autoImage.Remove(mod);
         }
 
+        // A picture saved in an earlier session that is exactly its action's default icon was
+        // made automatically: keep it following the action (the renderer's cache path is stable).
+        if (_images?.Images.TryGetValue(mod, out var saved) == true && Current() is { } cur0
+            && _images.RenderActionIcon?.Invoke(cur0.Type, cur0.Value) is string def
+            && SamePath(def, saved))
+            _autoImage.Add(mod);
+
+        // A saved path can be empty or malformed (hand-edited/imported profile): never let that
+        // stop the window from opening.
+        static bool SamePath(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
         chk.IsChecked = Current() is not null || _images?.Images.ContainsKey(mod) == true;
         chk.Checked += (_, _) => Show();
         chk.Unchecked += (_, _) => Show();
@@ -205,11 +243,10 @@ public sealed class ModifiersWindow : Window
         if (pick is not null)
             pick.Click += (_, _) =>
             {
-                var ofd = new Microsoft.Win32.OpenFileDialog { Filter = Loc.Get("dp_mod_icons_filter") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
-                if (ofd.ShowDialog(this) != true) return;
+                if (ImageImport.Pick(this, gif: true, label: Loc.Get("dp_mod_icons_filter")) is not string src) return;
                 Directory.CreateDirectory(_images!.OutputDir);
                 string dest = Path.Combine(_images.OutputDir, $"modicon_{Guid.NewGuid():N}.png");
-                if (IconImageGenerator.TryGenerateGalleryIcon(ofd.FileName, _images.IconSize, dest, tintToAccent: false))
+                if (IconImageGenerator.TryGenerateGalleryIcon(src, _images.IconSize, dest, tintToAccent: false))
                     SetImage(dest, auto: false);
                 Show();
             };

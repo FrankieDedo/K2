@@ -122,14 +122,8 @@ public partial class KeycapCustomizeDialog : Window
 
     private void BtnCustomImage_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog
-        {
-            Title = Loc.Get("crop_title", _cropTargetSize, _cropTargetSize),
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        string? cropped = ImageCropDialog.Show(this, dlg.FileName, _cropTargetSize, _cropTargetSize, Loc.Get("crop_title", _cropTargetSize, _cropTargetSize));
+        if (K2.Core.ImageImport.Pick(this, Loc.Get("crop_title", _cropTargetSize, _cropTargetSize)) is not string src) return;
+        string? cropped = ImageCropDialog.Show(this, src, _cropTargetSize, _cropTargetSize, Loc.Get("crop_title", _cropTargetSize, _cropTargetSize));
         if (cropped is null) return;
 
         ImagePath = cropped;

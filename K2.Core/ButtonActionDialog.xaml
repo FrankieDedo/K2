@@ -590,6 +590,32 @@
                     </DockPanel>
                 </StackPanel>
 
+                <!-- "dp_studio" only: completes a Studio Pro family item (SOLO, V-POT, JOG…) with its
+                     track, direction and encoder steps per press — see ModLinkGames.StudioCompose.
+                     Each row shows only for the families that take it (UpdateStudioParams). -->
+                <StackPanel x:Name="PnlStudioParams" Grid.Row="5" Margin="0,10,0,0"
+                            VerticalAlignment="Top" Visibility="Collapsed">
+                    <StackPanel x:Name="RowStudioTrack" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="{loc:Get studio_param_track}" Width="140" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="CbStudioTrack" Width="80"/>
+                    </StackPanel>
+                    <StackPanel x:Name="RowStudioDir" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="{loc:Get studio_param_direction}" Width="140" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="CbStudioDir" Width="200" SelectionChanged="CbStudioDir_SelectionChanged"/>
+                    </StackPanel>
+                    <StackPanel x:Name="RowStudioSteps" Orientation="Horizontal">
+                        <TextBlock Text="{loc:Get studio_param_steps}" Width="140" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnStudioStepsMinus" Content="−" Width="30" Height="30"
+                                Padding="0" Click="BtnStudioStepsMinus_Click"/>
+                        <TextBox x:Name="TxtStudioSteps" Width="60" Height="30" Margin="4,0,0,0" Text="1" MaxLength="2"
+                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                 PreviewTextInput="TxtStudioSteps_PreviewTextInput"
+                                 LostFocus="TxtStudioSteps_LostFocus"/>
+                        <Button x:Name="BtnStudioStepsPlus" Content="+" Width="30" Height="30" Margin="4,0,0,0"
+                                Padding="0" Click="BtnStudioStepsPlus_Click"/>
+                    </StackPanel>
+                </StackPanel>
+
                 <!-- "dp_edstatus" only: the optional keystroke the tile ALSO sends when pressed.
                      An Elite tile is a readout first — leaving the key empty (the default for
                      every state that has no cockpit control to toggle) makes it read-only. Saved

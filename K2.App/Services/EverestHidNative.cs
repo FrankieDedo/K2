@@ -211,6 +211,7 @@ internal static class EverestHidNative
         private readonly ConcurrentQueue<byte[]> _resp = new();
         private readonly SemaphoreSlim _respSignal = new(0);
         private byte _prevNumpadBits;
+        private byte _prevCrownBits;
 
         /// <summary>Guards <see cref="TryReopen"/> against re-entry and against hammering
         /// SetupDi enumeration when the keyboard is really unplugged.</summary>
@@ -231,6 +232,10 @@ internal static class EverestHidNative
         /// <summary>(buttonIndex 0-3 = D1-D4, pressed). See class remarks: the full
         /// 171-key matrix is NOT covered yet — only the 4 numpad display buttons.</summary>
         public event Action<int, bool>? NumpadButtonChanged;
+
+        /// <summary>One detent of the Media Dock crown while the Display Dial is in its Custom
+        /// mode: true = clockwise. Raised on the reader thread.</summary>
+        public event Action<bool>? CrownTurned;
 
         /// <summary>Raised (on a pool thread) after <see cref="TryReopen"/> swapped in a fresh
         /// handle — i.e. the keyboard came back from a USB re-enumeration.</summary>
@@ -1269,9 +1274,9 @@ internal static class EverestHidNative
                 // wire data = buf[1..read] (Windows report-ID prefix stripped)
                 if (buf[1] == 0x01)
                 {
-                    DiagFnBytes(buf, read); // TEMP: Fn layer investigation
                     DecodeKeyBitmap(buf, read);
                     if (read >= 44) DecodeNumpadButtons(buf);
+                    if (read >= 36) DecodeCrown(buf);
                 }
 
                 if (buf[1] >= 0x02 && buf[1] <= 0x0A) Interlocked.Increment(ref _streamReports);
@@ -1288,48 +1293,6 @@ internal static class EverestHidNative
             }
         }
 
-        // ---- TEMP diagnostic: does the firmware report Fn anywhere in report 0x01? ----
-        // Logs (via App.WriteLog, so it shows at log level Off) every edge in the decoded
-        // key bitmap (wire bytes 1..29) and every change in the never-decoded bytes
-        // (wire 30+ except 42, which holds D1-D4). Remove once the Fn question is settled.
-        private byte[]? _diagPrev;
-        private int _diagLines;
-        private const int DiagMaxLines = 400;
-
-        private void DiagFnBytes(byte[] winBuf, int read)
-        {
-            if (_diagLines >= DiagMaxLines) return;
-            int wireLen = read - 1;
-            var wire = new byte[wireLen];
-            Buffer.BlockCopy(winBuf, 1, wire, 0, wireLen);
-            var prev = _diagPrev;
-            _diagPrev = wire;
-            if (prev == null) { DiagLog($"baseline len={wireLen} {Convert.ToHexString(wire)}"); return; }
-
-            var sb = new System.Text.StringBuilder();
-            int n = Math.Min(prev.Length, wire.Length);
-            for (int i = 1; i < n; i++)
-            {
-                if (wire[i] == prev[i]) continue;
-                if (i <= KeyBitmapBytes)
-                {
-                    byte changed = (byte)(wire[i] ^ prev[i]);
-                    for (int bit = 0; bit < 8; bit++)
-                        if ((changed & (1 << bit)) != 0)
-                            sb.Append($" key 0x{(i - 1) * 8 + bit:X2}{((wire[i] & (1 << bit)) != 0 ? "↓" : "↑")}");
-                }
-                else if (i != 42)
-                    sb.Append($" [wire{i}] {prev[i]:X2}->{wire[i]:X2}");
-            }
-            if (prev.Length != wire.Length) sb.Append($" len {prev.Length}->{wire.Length}");
-            if (sb.Length > 0) DiagLog(sb.ToString().TrimStart());
-        }
-
-        private void DiagLog(string msg)
-        {
-            K2.App.App.WriteLog("[EvFnDiag] " + msg);
-            if (++_diagLines == DiagMaxLines) K2.App.App.WriteLog("[EvFnDiag] capped, no more lines this session");
-        }
 
         /// <summary>(HID usage id, pressed) for an ordinary keyboard key — see
         /// <see cref="DecodeKeyBitmap"/>.</summary>
@@ -1376,6 +1339,21 @@ internal static class EverestHidNative
                     KeyUsageChanged?.Invoke(i * 8 + bit, (now & (1 << bit)) != 0);
                 }
             }
+        }
+
+        /// <summary>
+        /// The crown's detents, Display Dial in Custom mode: wire byte 34 of report 0x01,
+        /// bit 0x40 = counter-clockwise, 0x20 = clockwise, each a ~5 ms pulse per detent.
+        /// Found 2026-12-01 from a hardware log (2 CCW + 1 CW gave exactly that); outside the
+        /// NKRO key bitmap (bytes 1..29). Only a rising edge counts.
+        /// </summary>
+        private void DecodeCrown(byte[] winBuf)
+        {
+            byte bits = (byte)(winBuf[34 + 1] & 0x60);   // +1: Windows report-ID prefix
+            byte rising = (byte)(bits & ~_prevCrownBits);
+            _prevCrownBits = bits;
+            if ((rising & 0x40) != 0) CrownTurned?.Invoke(false);
+            if ((rising & 0x20) != 0) CrownTurned?.Invoke(true);
         }
 
         private void DecodeNumpadButtons(byte[] winBuf)

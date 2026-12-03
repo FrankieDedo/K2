@@ -31,7 +31,7 @@ public sealed class BugReportFile
 public static class BugReportService
 {
     /// <summary>Apps Script web-app URL ("…/exec"). Empty until the relay is deployed.</summary>
-    public const string Endpoint = "https://script.google.com/macros/s/AKfycbwrp6y_6lnTGKZ4x5PclhZ_xLBY_dYnFcda7rpvjPYd-ciPvhvqgYcMFHstaPdTSXVkeA/exec";
+    public const string Endpoint = "https://script.google.com/macros/s/AKfycbyiGcuAyjrjHCcMHk_hM96ghu4sNfBHRZ7Mvy2MssvfYdtyM4t2qj6d2zIQkgCe3-Sp0g/exec";
 
     /// <summary>Shared with the script's TOKEN constant — only keeps random scanners out.</summary>
     private const string Token = "f53baeed75251351c0f418ae380253ed";
@@ -104,7 +104,7 @@ public static class BugReportService
     {
         const string nt = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
         var sb = new StringBuilder();
-        sb.AppendLine($"K2 version: {UpdateChecker.CurrentVersion}");
+        sb.AppendLine($"K2 version: {UpdateChecker.CurrentVersion.ToString(3)}");
         sb.AppendLine($"OS: {OsName(Reg(nt, "ProductName"))} {Reg(nt, "DisplayVersion")} " +
                       $"(build {Environment.OSVersion.Version.Build}, {(Environment.Is64BitOperatingSystem ? "x64" : "x86")})");
         sb.AppendLine($"Language: {System.Globalization.CultureInfo.CurrentUICulture.Name}");
@@ -172,7 +172,7 @@ public static class BugReportService
             var payload = JsonSerializer.Serialize(new
             {
                 token = Token,
-                version = UpdateChecker.CurrentVersion.ToString(),
+                version = UpdateChecker.CurrentVersion.ToString(3),
                 contact,
                 description,
                 filename = $"K2-bugreport-{DateTime.Now:yyyyMMdd-HHmmss}.zip",

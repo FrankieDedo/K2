@@ -71,13 +71,17 @@ public sealed record ModLinkBar(string Read, string? ReadMax, double? Max, strin
 /// <param name="Mcu">Mackie Control note the key presses (<see cref="ModLinkGame.Midi"/> games only).
 /// <see cref="McuShift"/> ORed in = the same button with Shift held (Redo, Save As). The LED the
 /// host lights on that same note is what <paramref name="Read"/> reports.</param>
+/// <param name="Hidden">Resolvable (stored values keep working) but not offered by the pickers:
+/// Studio Pro's per-track items, which the picker shows as one family item plus a track
+/// number (see <see cref="ModLinkGames.StudioParse"/>).</param>
 public sealed record ModLinkItem(string Value, string LocKey, string GroupLocKey, string? Read,
                                  ModLinkFormat Format, string? Bind = null, string? Keys = null,
                                  string? ReadMax = null, double? Max = null, string Unit = "",
                                  string? LitWhen = null, double? AlarmBelow = null,
                                  bool AlarmWhenLit = false, string? Icon = null,
                                  string? IconRev = null, ModLinkBar[]? Bars = null,
-                                 string? BigRead = null, string? SizeRef = null, int? Mcu = null);
+                                 string? BigRead = null, string? SizeRef = null, int? Mcu = null,
+                                 bool Hidden = false);
 
 /// <summary>A game K2 talks to through a small mod of its own: the mod publishes the game's state
 /// as ONE flat JSON object (see <c>K2/Mods/</c>), and K2 reads the player's key bindings from the
@@ -306,6 +310,19 @@ public static class ModLinkGames
     /// <summary>ORed into <see cref="ModLinkItem.Mcu"/>: press the note with the MCU Shift button held.</summary>
     public const int McuShift = 0x100;
 
+    /// <summary>ORed into <see cref="ModLinkItem.Mcu"/>: not a button but one detent of a Mackie
+    /// Control encoder, whose CC number is the low byte (V-Pot 1-8 = 0x10-0x17, Jog wheel = 0x3C).
+    /// Sent as a relative step (0x01 clockwise, 0x41 counter-clockwise), so the program stays the
+    /// owner of the value and nothing jumps when it was moved elsewhere.</summary>
+    public const int McuRotate = 0x200;
+
+    /// <summary>ORed in with <see cref="McuRotate"/>: the counter-clockwise detent.</summary>
+    public const int McuCcw = 0x400;
+
+    /// <summary>Presses a <c>dp_studio</c> value from a host other than the DisplayPad (the Everest
+    /// crown, a MacroPad key). Set by K2.App, where the MIDI transport lives.</summary>
+    public static Action<string, Action<string>>? StudioPress;
+
     /// <summary>Not a Mackie Control button at all: the key that hands the pad back to the profile it
     /// was on (see <c>MainWindow.DpStudioLeave</c>). Kept in the vocabulary so it is picked, drawn
     /// and stored like every other Studio Pro key.</summary>
@@ -325,6 +342,7 @@ public static class ModLinkGames
             ("spgrp_edit",      "✂"),
             ("spgrp_tracks",    "🎚"),
             ("spgrp_nav",       "🧭"),
+            ("spgrp_knobs",     "◎"),
         },
         new[]
         {
@@ -354,10 +372,10 @@ public static class ModLinkGames
         // currently shows (the nav keys below move that bank).
         .Concat(Enumerable.Range(1, 8).SelectMany(n => new[]
         {
-            new ModLinkItem($"sp.arm{n}",    $"gp_sp_arm{n}",    "spgrp_tracks", $"arm{n}",    ModLinkFormat.Lamp, Mcu: 0x00 + n - 1, AlarmWhenLit: true),
-            new ModLinkItem($"sp.solo{n}",   $"gp_sp_solo{n}",   "spgrp_tracks", $"solo{n}",   ModLinkFormat.Lamp, Mcu: 0x08 + n - 1),
-            new ModLinkItem($"sp.mute{n}",   $"gp_sp_mute{n}",   "spgrp_tracks", $"mute{n}",   ModLinkFormat.Lamp, Mcu: 0x10 + n - 1),
-            new ModLinkItem($"sp.select{n}", $"gp_sp_select{n}", "spgrp_tracks", $"select{n}", ModLinkFormat.Lamp, Mcu: 0x18 + n - 1),
+            new ModLinkItem($"sp.arm{n}",    $"gp_sp_arm{n}",    "spgrp_tracks", $"arm{n}",    ModLinkFormat.Lamp, Mcu: 0x00 + n - 1, AlarmWhenLit: true, Hidden: true),
+            new ModLinkItem($"sp.solo{n}",   $"gp_sp_solo{n}",   "spgrp_tracks", $"solo{n}",   ModLinkFormat.Lamp, Mcu: 0x08 + n - 1, Hidden: true),
+            new ModLinkItem($"sp.mute{n}",   $"gp_sp_mute{n}",   "spgrp_tracks", $"mute{n}",   ModLinkFormat.Lamp, Mcu: 0x10 + n - 1, Hidden: true),
+            new ModLinkItem($"sp.select{n}", $"gp_sp_select{n}", "spgrp_tracks", $"select{n}", ModLinkFormat.Lamp, Mcu: 0x18 + n - 1, Hidden: true),
         }))
         .Concat(new[]
         {
@@ -368,6 +386,33 @@ public static class ModLinkGames
             new ModLinkItem("sp.flip",     "gp_sp_flip",     "spgrp_nav", "flip", ModLinkFormat.Lamp, Mcu: 0x32),
             new ModLinkItem("sp.globalview", "gp_sp_globalview", "spgrp_nav", "globalview", ModLinkFormat.Lamp, Mcu: 0x33),
             new ModLinkItem("sp.back", "gp_sp_back", "spgrp_nav", null, ModLinkFormat.Lamp, Mcu: McuBack),
+        })
+        // The encoders, one detent per press: meant for a dial's two rotation slots (the Everest
+        // Max crown), or a pair of keys. V-Pot n follows what Studio Pro assigns to the strips
+        // (pan by default); the Jog wheel moves the playhead.
+        .Concat(Enumerable.Range(1, 8).SelectMany(n => new[]
+        {
+            new ModLinkItem($"sp.vpot{n}.cw",   $"gp_sp_vpot{n}_cw",   "spgrp_knobs", null, ModLinkFormat.Lamp, Mcu: McuRotate | (0x10 + n - 1), Hidden: true),
+            new ModLinkItem($"sp.vpot{n}.ccw",  $"gp_sp_vpot{n}_ccw",  "spgrp_knobs", null, ModLinkFormat.Lamp, Mcu: McuRotate | McuCcw | (0x10 + n - 1), Hidden: true),
+            new ModLinkItem($"sp.vpot{n}.push", $"gp_sp_vpot{n}_push", "spgrp_knobs", null, ModLinkFormat.Lamp, Mcu: 0x20 + n - 1, Hidden: true),
+        }))
+        .Concat(new[]
+        {
+            new ModLinkItem("sp.jog.cw",  "gp_sp_jog_cw",  "spgrp_knobs", null, ModLinkFormat.Lamp, Mcu: McuRotate | 0x3C, Hidden: true),
+            new ModLinkItem("sp.jog.ccw", "gp_sp_jog_ccw", "spgrp_knobs", null, ModLinkFormat.Lamp, Mcu: McuRotate | McuCcw | 0x3C, Hidden: true),
+        })
+        // What the pickers offer for the hidden per-track / per-direction items above: one item
+        // per function, completed in the action's configuration (track, direction, steps) —
+        // see StudioFamilies / StudioCompose. No Mcu of their own: a bare family value presses
+        // its first track / clockwise (StudioParse).
+        .Concat(new[]
+        {
+            new ModLinkItem("sp.arm",    "gp_sp_arm",    "spgrp_tracks", null, ModLinkFormat.Lamp),
+            new ModLinkItem("sp.solo",   "gp_sp_solo",   "spgrp_tracks", null, ModLinkFormat.Lamp),
+            new ModLinkItem("sp.mute",   "gp_sp_mute",   "spgrp_tracks", null, ModLinkFormat.Lamp),
+            new ModLinkItem("sp.select", "gp_sp_select", "spgrp_tracks", null, ModLinkFormat.Lamp),
+            new ModLinkItem("sp.vpot",   "gp_sp_vpot",   "spgrp_knobs",  null, ModLinkFormat.Lamp),
+            new ModLinkItem("sp.jog",    "gp_sp_jog",    "spgrp_knobs",  null, ModLinkFormat.Lamp),
         })
         .ToArray(),
         DownloadUrl: "https://www.tobias-erichsen.de/software/loopmidi.html", Midi: true);
@@ -393,9 +438,78 @@ public static class ModLinkGames
         return (v[..bar].Trim(), keys.Length > 0 ? keys : null);
     }
 
-    /// <summary>The item a key stores, or null for a value no game knows.</summary>
-    public static (ModLinkGame Game, ModLinkItem Item)? Find(string? value) =>
-        ByValue.TryGetValue(Split(value).Item, out var hit) ? hit : null;
+    /// <summary>The item a key stores, or null for a value no game knows. A Studio Pro value
+    /// resolves to the concrete item it presses: the steps suffix is ignored and a bare family
+    /// value is its default (track 1, clockwise) — see <see cref="StudioParse"/>.</summary>
+    public static (ModLinkGame Game, ModLinkItem Item)? Find(string? value)
+    {
+        string item = Split(value).Item;
+        if (StudioParse(item) is { } sp) item = StudioCompose(sp.Family, sp.Track, sp.Direction, 1);
+        return ByValue.TryGetValue(item, out var hit) ? hit : null;
+    }
+
+    // ------------------------------------------------------------------ Studio Pro families
+
+    /// <summary>Encoder direction of a Studio Pro V-Pot / Jog item.</summary>
+    public const string DirCw = "cw", DirCcw = "ccw", DirPush = "push";
+
+    /// <summary>The Studio Pro functions the picker shows as ONE item and completes in the
+    /// action's configuration: whether it takes a track (1-8), a direction (and whether Push is
+    /// one of them), and a number of encoder steps per press.</summary>
+    public sealed record StudioFamily(string Value, bool Track, bool Direction, bool Push);
+
+    public static readonly IReadOnlyList<StudioFamily> StudioFamilies = new[]
+    {
+        new StudioFamily("sp.arm",    Track: true,  Direction: false, Push: false),
+        new StudioFamily("sp.solo",   Track: true,  Direction: false, Push: false),
+        new StudioFamily("sp.mute",   Track: true,  Direction: false, Push: false),
+        new StudioFamily("sp.select", Track: true,  Direction: false, Push: false),
+        new StudioFamily("sp.vpot",   Track: true,  Direction: true,  Push: true),
+        new StudioFamily("sp.jog",    Track: false, Direction: true,  Push: false),
+    };
+
+    public static StudioFamily? StudioFamilyOf(string? familyValue) =>
+        StudioFamilies.FirstOrDefault(f => f.Value == familyValue);
+
+    /// <summary>Most encoder steps one press can send. One Mackie Control relative value carries
+    /// at most <see cref="McuStepsPerMessage"/> (4 bits); more are sent as several messages.</summary>
+    public const int StudioMaxSteps = 64;
+
+    /// <summary>Detents one relative encoder message can carry (its low 4 bits).</summary>
+    public const int McuStepsPerMessage = 15;
+
+    private static readonly System.Text.RegularExpressions.Regex StudioValueRx = new(
+        @"^sp\.(?:(?<f>arm|solo|mute|select)(?<n>[1-8])?|(?<f>vpot)(?:(?<n>[1-8])\.(?<d>cw|ccw|push))?|(?<f>jog)(?:\.(?<d>cw|ccw))?)(?:\*(?<s>\d+))?$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Splits a Studio Pro value (<c>sp.solo3</c>, <c>sp.vpot2.ccw*4</c>, a bare family
+    /// <c>sp.vpot</c>) into family, track, direction and steps; null for every other value
+    /// (transport, edit, navigation keys).</summary>
+    public static (string Family, int Track, string Direction, int Steps)? StudioParse(string? value)
+    {
+        var m = StudioValueRx.Match(Split(value).Item);
+        if (!m.Success) return null;
+        int track = m.Groups["n"].Success ? m.Groups["n"].Value[0] - '0' : 1;
+        string dir = m.Groups["d"].Success ? m.Groups["d"].Value : DirCw;
+        int steps = m.Groups["s"].Success && int.TryParse(m.Groups["s"].Value, out int s) ? s : 1;
+        return ("sp." + m.Groups["f"].Value, track, dir, Math.Clamp(steps, 1, StudioMaxSteps));
+    }
+
+    /// <summary>The stored value for a family with its parameters — the hidden concrete item
+    /// (<c>sp.solo3</c>, <c>sp.vpot2.ccw</c>) plus <c>*steps</c> when a turn sends more than one.</summary>
+    public static string StudioCompose(string family, int track, string direction, int steps)
+    {
+        track = Math.Clamp(track, 1, 8);
+        steps = Math.Clamp(steps, 1, StudioMaxSteps);
+        string item = family switch
+        {
+            "sp.vpot" => $"sp.vpot{track}.{direction}",
+            "sp.jog"  => $"sp.jog.{(direction == DirCcw ? DirCcw : DirCw)}",
+            _         => family + track,
+        };
+        bool turns = family is "sp.vpot" or "sp.jog" && direction != DirPush;
+        return turns && steps > 1 ? $"{item}*{steps}" : item;
+    }
 
     /// <summary>The item behind a catalogue tile's caption loc key — how a plain <c>keys</c> tile
     /// is matched to the control it presses, the same identity Deadside's tiles use.</summary>
@@ -409,8 +523,9 @@ public static class ModLinkGames
     public static IEnumerable<ModLinkItem> LiveItems() =>
         Games.Where(g => !g.Midi).SelectMany(g => g.Items).Where(i => i.Read is not null);
 
-    /// <summary>Every item a <c>dp_studio</c> key can hold.</summary>
-    public static IEnumerable<ModLinkItem> StudioItems() => StudioPro.Items;
+    /// <summary>What a <c>dp_studio</c> picker offers: every item but the hidden per-track ones,
+    /// which are reached through their family (see <see cref="StudioFamilies"/>).</summary>
+    public static IEnumerable<ModLinkItem> StudioItems() => StudioPro.Items.Where(i => !i.Hidden);
 
     /// <summary>The picker's families for one game: live items as <see cref="ActionType"/>,
     /// plain commands as ordinary <c>keys</c> actions carrying the shipped default.</summary>

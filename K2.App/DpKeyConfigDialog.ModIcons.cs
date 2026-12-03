@@ -29,6 +29,7 @@ public partial class DpKeyConfigDialog
         IconSize = DpHidNative.IconSize,
         OutputDir = MainWindow.DpAutoIconDir,
         RenderActionIcon = (t, v) => DpDefaultIconRenderer.Render(t, v, new KeyIconSpec(), null, DpHidNative.IconSize),
+        RightSeparate = _spec.ModifierRightSeparate,
     };
 
     /// <summary>Writes back pictures edited in a shared popup.</summary>
@@ -36,6 +37,7 @@ public partial class DpKeyConfigDialog
     {
         if (ctx is null) return;
         _spec.ModifierImages = ctx.Images.Count == 0 ? null : new Dictionary<string, string>(ctx.Images);
+        _spec.ModifierRightSeparate = ctx.RightSeparate;
         UpdateModifierIconsButton();
     }
 

@@ -297,6 +297,45 @@ ON CONFLICT(DeviceId, Profile, PageId, ButtonIndex) DO UPDATE SET IconSpec=exclu
         return result;
     }
 
+    /// <summary>
+    /// Makes <paramref name="toId"/> a copy of <paramref name="fromId"/>: every profile and page
+    /// (keys, actions, icons — the picture FILES are shared, not copied) and every per-device /
+    /// per-profile setting, replacing whatever <paramref name="toId"/> had. The mounting
+    /// rotation and the pad's own name are left out: they belong to the source pad. Used to load a
+    /// physical DisplayPad onto a virtual one (K2 Camping Tent).
+    /// </summary>
+    public void CopyDevice(int fromId, int toId)
+    {
+        if (fromId == toId) return;
+        using var tx = _conn.BeginTransaction();
+        using (var cmd = _conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = @"DELETE FROM Buttons WHERE DeviceId=$to;
+                INSERT INTO Buttons (DeviceId, Profile, PageId, ButtonIndex, ImagePath, ActionType, ActionValue, IconSpec)
+                SELECT $to, Profile, PageId, ButtonIndex, ImagePath, ActionType, ActionValue, IconSpec
+                FROM Buttons WHERE DeviceId=$from";
+            cmd.Parameters.AddWithValue("$from", fromId);
+            cmd.Parameters.AddWithValue("$to", toId);
+            cmd.ExecuteNonQuery();
+        }
+        foreach (string ns in new[] { "device", "profile", "dp.fullscreen", "spotify" })
+        {
+            string from = $"{ns}.{fromId}.", to = $"{ns}.{toId}.";
+            using var cmd = _conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = @"DELETE FROM Settings WHERE substr(Key, 1, length($to)) = $to;
+                INSERT INTO Settings (Key, Value)
+                SELECT $to || substr(Key, length($from) + 1), Value FROM Settings
+                WHERE substr(Key, 1, length($from)) = $from
+                  AND Key NOT LIKE '%rotation%' AND Key <> $from || 'name'";
+            cmd.Parameters.AddWithValue("$from", from);
+            cmd.Parameters.AddWithValue("$to", to);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     public void ClearProfile(int deviceId, int profile)
     {
         using var cmd = _conn.CreateCommand();

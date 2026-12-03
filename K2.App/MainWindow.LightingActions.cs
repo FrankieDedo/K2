@@ -100,6 +100,24 @@ public partial class MainWindow : ILightingController
         LightingRestartTimer("b|" + targetKey, () => ApplyPendingBrightness(targetKey, kind, id));
     }
 
+    /// <summary>Sets an ABSOLUTE brightness (a slider on the K2 Camping Tent remote), through the
+    /// same pending-target + settle timer as the key action, so dragging writes the device once.
+    /// Everything but a DisplayPad snaps to the firmware's 25% grid.</summary>
+    private void SetLightingBrightness(string targetKey, int level)
+    {
+        if (!TryParseLightingKey(targetKey, out string kind, out int id)) return;
+        level = Math.Clamp(level, 0, 100);
+        if (kind == "displaypad") { if (!_dpClient.IsPlugged(id)) return; }
+        else
+        {
+            if (LightingSliderFor(kind, id, targetKey) is null) return;
+            int step = BrightnessActionPayload.Step;
+            level = (level + step / 2) / step * step;
+        }
+        _lightPendingBrightness[targetKey] = level;
+        LightingRestartTimer("b|" + targetKey, () => ApplyPendingBrightness(targetKey, kind, id));
+    }
+
     private void ApplyPendingBrightness(string targetKey, string kind, int id)
     {
         if (!_lightPendingBrightness.Remove(targetKey, out int level)) return;

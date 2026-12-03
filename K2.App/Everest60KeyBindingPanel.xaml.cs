@@ -79,6 +79,10 @@ public partial class Everest60KeyBindingPanel : UserControl
 
     internal Ev60Key? ByLed(int ledIndex) => _byLed.TryGetValue(ledIndex, out var k) ? k : null;
 
+    /// <summary>The key list is about to be rebuilt: indices handed to the action engine (see
+    /// <see cref="IndexOf"/>) stop meaning the same key.</summary>
+    internal event Action? KeysReloading;
+
     internal int IndexOf(Ev60Key key) => _keys.IndexOf(key);
 
     /// <summary>Board legend for a LED index (0-63) in the current locale layout
@@ -355,6 +359,7 @@ public partial class Everest60KeyBindingPanel : UserControl
     /// MainWindow.Everest60.cs's "Restore defaults" button.</summary>
     internal void RestoreDefaults()
     {
+        KeysReloading?.Invoke();
         _keys.Clear();
         _byLed.Clear();
         _ev60Store?.ResetProfileToDefaults(CurrentSlot);
@@ -368,6 +373,7 @@ public partial class Everest60KeyBindingPanel : UserControl
     /// live firmware remap table — see MainWindow.Everest60.cs's OnEv60Key.</summary>
     internal void Ev60ReloadKeyBindings(int slot)
     {
+        KeysReloading?.Invoke();
         _keys.Clear();
         _byLed.Clear();
         if (_ev60Store is null) return;

@@ -4,11 +4,12 @@
 // These hotspots are drawn directly on the device graphic (CvsEvDock, overlaid
 // on Assets/keytop.png — see MainWindow.xaml, GrdEvDock/CvsEvDock) instead of a
 // separate list panel: left-click opens the action dialog, right-click opens a
-// context menu (capture matrixId / configure / remove / reset).
+// context menu (configure / remove).
 //
-// MatrixIds are not known in advance: the user uses "Capture matrixId…" (or the
-// generic "Capture HW key" button in the Key Binding section) to press the
-// physical key and associate it with a slot.
+// The crown's two directions do not need a matrixId: their detents come from the native
+// report (Pad.CrownTurned → RunCrownAction). The four media buttons have no known id yet;
+// the old "Capture matrixId…" menu item was removed on request (2026-12-01) — a slot still
+// keeps an id captured by an older K2.
 //
 // Persistence in EverestStore: keys "dockact.{slot}.matrixId/actionType/actionValue".
 //
@@ -40,8 +41,6 @@ public partial class MainWindow
     }
 
     private readonly List<HwActionSlot> _hwSlots = new();
-    private bool _hwCapturing;
-    private HwActionSlot? _hwCaptureTarget;
 
     /// <summary>
     /// Hotspot geometry on the 200×64 CvsEvDock canvas (Assets/keytop.png at its
@@ -65,9 +64,14 @@ public partial class MainWindow
 
     private static readonly (double X, double Y, double W, double H)[] CrownHotspots =
     {
-        (156.2, -14, 22, 14), // Crown ← (counter-clockwise)
-        (180.2, -14, 22, 14), // Crown → (clockwise)
+        (156.2, -14, 16, 16), // Crown ← (counter-clockwise)
+        (180.2, -14, 16, 16), // Crown → (clockwise)
     };
+
+    /// <summary>The crown's keys in K2's key space (<see cref="Models.EverestWMatrixMap"/>):
+    /// 262 = Scroll L = DLL key 0xBC (counter-clockwise), 263 = Scroll R = 0xBB (clockwise) —
+    /// the two keys a real Base Camp "assign the dial" capture programs.</summary>
+    private const int CrownCcwKey = 262, CrownCwKey = 263;
 
     // ─────────────────────── Init ───────────────────────
 
@@ -110,10 +114,13 @@ public partial class MainWindow
     private void UpdateDockInteractivity()
     {
         bool keyBinding = IsEvKeyBindingSectionActive;
+        // The crown buttons ARE the dial's rotation, so the Display Dial section shows them too
+        // (user request 2026-12-01: looked for them there and found nothing).
+        bool crown = keyBinding || _activeEvSection == PnlSecDial;
         for (int i = 0; i < 4 && i < _hwSlots.Count; i++)
             if (_hwSlots[i].UiButton is Button b) b.IsEnabled = keyBinding;
         for (int i = 4; i < 6 && i < _hwSlots.Count; i++)
-            if (_hwSlots[i].UiButton is Button b) b.Visibility = keyBinding ? Visibility.Visible : Visibility.Collapsed;
+            if (_hwSlots[i].UiButton is Button b) b.Visibility = crown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private HwActionSlot CreateHwSlot(string name, string prefix, int index)
@@ -126,8 +133,15 @@ public partial class MainWindow
 
         var mid = _evStore.GetSetting($"{slot.StoreKey}.matrixId");
         if (int.TryParse(mid, out int m)) slot.MatrixId = m;
-        slot.ActionType = _evStore.GetSetting($"{slot.StoreKey}.actionType");
-        slot.ActionValue = _evStore.GetSetting($"{slot.StoreKey}.actionValue");
+        // SaveHwSlot writes "" for "no action": read it back as null, otherwise a removed
+        // action comes back after a restart as an empty-but-non-null type (red outline,
+        // and for the crown the key stays silenced in firmware).
+        var type = _evStore.GetSetting($"{slot.StoreKey}.actionType");
+        if (!string.IsNullOrEmpty(type) && type != "none")
+        {
+            slot.ActionType = type;
+            slot.ActionValue = _evStore.GetSetting($"{slot.StoreKey}.actionValue");
+        }
         return slot;
     }
 
@@ -189,7 +203,6 @@ public partial class MainWindow
             Padding = new Thickness(0),
             Cursor = System.Windows.Input.Cursors.Hand,
             Tag = slot,
-            ToolTip = SlotTooltip(slot),
             ContextMenu = BuildHwSlotContextMenu(),
         };
         if (glyphRotation != 0)
@@ -210,14 +223,10 @@ public partial class MainWindow
             ? (Brush)Application.Current.FindResource("K2AccentBrush") // action bound
             : Brushes.Transparent;
 
-    private static string SlotTooltip(HwActionSlot slot) =>
-        $"{slot.Name}\nmatrixId=0x{slot.MatrixId:X4}\nAction: {slot.ActionType ?? "none"}";
-
     private void RefreshSlotButton(HwActionSlot slot)
     {
         if (slot.UiButton is null) return;
         slot.UiButton.BorderBrush = SlotBorderBrush(slot);
-        slot.UiButton.ToolTip = SlotTooltip(slot);
     }
 
     // ─────────────────────── Persistence ───────────────────────
@@ -247,6 +256,7 @@ public partial class MainWindow
             SaveHwSlot(slot);
             RefreshSlotButton(slot);
             LogEverest($"[DOCK-ACT] {slot.Name} <- {slot.ActionType ?? "none"}");
+            if (IsCrownSlot(slot)) PushEvDisabledKeysToDevice();
         }
     }
 
@@ -256,35 +266,21 @@ public partial class MainWindow
     {
         var menu = new ContextMenu();
 
-        var miMap = new MenuItem { Header = Loc.Get("dock_capture_matrix") };
-        miMap.Click += HwMnuCapture_Click;
-
         var miCfg = new MenuItem { Header = Loc.Get("dock_configure_action") };
         miCfg.Click += HwMnuConfigure_Click;
 
         var miRm = new MenuItem { Header = Loc.Get("dock_remove_action") };
         miRm.Click += HwMnuRemoveAction_Click;
 
-        var miReset = new MenuItem { Header = "Reset slot" };
-        miReset.Click += HwMnuReset_Click;
-
-        menu.Items.Add(miMap);
         menu.Items.Add(miCfg);
         menu.Items.Add(new Separator());
         menu.Items.Add(miRm);
-        menu.Items.Add(miReset);
         return menu;
     }
 
     private static HwActionSlot? HwSlotFromMenu(object sender) =>
         sender is MenuItem mi && mi.Parent is ContextMenu cm
             && cm.PlacementTarget is Button { Tag: HwActionSlot s } ? s : null;
-
-    private void HwMnuCapture_Click(object sender, RoutedEventArgs e)
-    {
-        if (HwSlotFromMenu(sender) is not HwActionSlot slot) return;
-        StartHwCapture(slot);
-    }
 
     private void HwMnuConfigure_Click(object sender, RoutedEventArgs e)
     {
@@ -300,53 +296,29 @@ public partial class MainWindow
         SaveHwSlot(slot);
         RefreshSlotButton(slot);
         LogEverest($"[DOCK-ACT] {slot.Name} action removed");
+        if (IsCrownSlot(slot)) PushEvDisabledKeysToDevice();
     }
 
-    private void HwMnuReset_Click(object sender, RoutedEventArgs e)
+    // ─────────────────────── Crown ───────────────────────
+
+    private bool IsCrownSlot(HwActionSlot slot) => _hwSlots.IndexOf(slot) is 4 or 5;
+
+    /// <summary>The crown keys K2 must silence in firmware: those whose direction has an action.</summary>
+    private IEnumerable<int> CrownFirmwareKeys()
     {
-        if (HwSlotFromMenu(sender) is not HwActionSlot slot) return;
-        slot.MatrixId = 0;
-        slot.ActionType = null;
-        slot.ActionValue = null;
-        SaveHwSlot(slot);
-        RefreshSlotButton(slot);
-        LogEverest($"[DOCK-ACT] {slot.Name} fully reset");
+        if (_hwSlots.Count >= 6 && _hwSlots[4].ActionType is not null) yield return CrownCcwKey;
+        if (_hwSlots.Count >= 6 && _hwSlots[5].ActionType is not null) yield return CrownCwKey;
     }
 
-    // ─────────────────────── Capture matrixId ───────────────────────
-    // Entry point is only the per-slot "Capture matrixId…" context-menu item
-    // now (HwMnuCapture_Click) — the old standalone "Capture HW Key" button
-    // (untargeted capture) was removed; LblCapturedKey is feedback-only.
-
-    private void StartHwCapture(HwActionSlot target)
+    /// <summary>One crown detent (Display Dial in Custom mode): runs that direction's action.</summary>
+    private void RunCrownAction(bool clockwise)
     {
-        _hwCapturing = true;
-        _hwCaptureTarget = target;
-        LblCapturedKey.Text = Loc.Get("dock_press_for", target.Name);
-    }
-
-    private void StopHwCapture()
-    {
-        _hwCapturing = false;
-        _hwCaptureTarget = null;
-    }
-
-    /// <summary>
-    /// Called by the SDK callback handler when a key is pressed while HW capture
-    /// is active. Returns true if the key was consumed.
-    /// </summary>
-    internal bool TryHwCapture(int wMatrix)
-    {
-        if (!_hwCapturing || _hwCaptureTarget is not HwActionSlot slot) return false;
-
-        slot.MatrixId = wMatrix;
-        SaveHwSlot(slot);
-        RefreshSlotButton(slot);
-        LogEverest($"[DOCK-ACT] {slot.Name} <- matrixId=0x{wMatrix:X4}");
-        LblCapturedKey.Text = $"{slot.Name} → 0x{wMatrix:X4}";
-
-        StopHwCapture();
-        return true;
+        _evAutoOffTimer?.RegisterActivity();
+        if (_hwSlots.Count < 6) return;
+        var slot = _hwSlots[clockwise ? 5 : 4];
+        if (slot.ActionType is null) return;
+        _evEngine?.Execute(slot.ActionType, slot.ActionValue, buttonIndex: -1);
+        LogEverest($"[DOCK-ACT] crown {(clockwise ? "cw" : "ccw")}: {slot.ActionType}");
     }
 
     // ─────────────────────── Action execution ───────────────────────

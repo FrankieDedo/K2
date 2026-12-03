@@ -158,6 +158,11 @@ public partial class ButtonActionDialog
     private static ComboOption[] KspOptions() =>
         KspTelemachus.AllItems().Select(i => new ComboOption(i.Value, i.LocKey)).ToArray();
 
+    /// <summary>Studio Pro's Back key hands the DisplayPad back to its previous profile: offered
+    /// only on a host with pages. Static because <see cref="OptionsFor"/> is; set by the
+    /// (modal) dialog being built.</summary>
+    private static bool _studioBackAllowed = true;
+
     private static ComboOption[] OptionsFor(string tag) => tag switch
     {
         "dp_clock"     => ClockOptions,
@@ -167,7 +172,9 @@ public partial class ButtonActionDialog
         "dp_zcstatus"  => ZcStatusOptions,
         KspTelemachus.ActionType => KspOptions(),
         ModLinkGames.ActionType => ModLinkGames.LiveItems().Select(i => new ComboOption(i.Value, i.LocKey)).ToArray(),
-        ModLinkGames.StudioActionType => ModLinkGames.StudioItems().Select(i => new ComboOption(i.Value, i.LocKey)).ToArray(),
+        ModLinkGames.StudioActionType => ModLinkGames.StudioItems()
+            .Where(i => i.Mcu != ModLinkGames.McuBack || _studioBackAllowed)
+            .Select(i => new ComboOption(i.Value, i.LocKey)).ToArray(),
         _ when MakaluActionTypes.IsCombo(tag) => MakaluActionTypes.FunctionsOf(tag)
             .Select(f => new ComboOption(f, MakaluActionTypes.FunctionLocKey(f))).ToArray(),
         "oscmd"   => OsCmdOptions,
@@ -272,6 +279,14 @@ public partial class ButtonActionDialog
             TxtComboArg.Text = arg;
             UpdateComboArgVisibility(arg);
         }
+        else if (tag == ModLinkGames.StudioActionType)
+        {
+            // "sp.vpot2.ccw*4" → the V-POT card plus its track / direction / steps.
+            var sp = ModLinkGames.StudioParse(currentValue);
+            PopulateCombo(tag, sp?.Family ?? currentValue);
+            if (sp is { } p) SetStudioParams(p.Track, p.Direction, p.Steps);
+            UpdateStudioParams();
+        }
         else if (tag == "dp_sysmon")
         {
             if (ActionTypeHelper.ParseSensorValue(currentValue) is not null)
@@ -295,6 +310,76 @@ public partial class ButtonActionDialog
         }
     }
 
+    // ------------------------------------------------------------------ Studio Pro parameters
+
+    private void EnsureStudioParamCombos()
+    {
+        if (CbStudioTrack.Items.Count > 0) return;
+        for (int i = 1; i <= 8; i++) CbStudioTrack.Items.Add(i.ToString());
+        CbStudioTrack.SelectedIndex = 0;
+    }
+
+    private void TxtStudioSteps_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e) =>
+        e.Handled = !e.Text.All(char.IsAsciiDigit);
+
+    private void TxtStudioSteps_LostFocus(object sender, RoutedEventArgs e) => TxtStudioSteps.Text = StudioSteps().ToString();
+
+    private void BtnStudioStepsMinus_Click(object sender, RoutedEventArgs e) =>
+        TxtStudioSteps.Text = System.Math.Max(1, StudioSteps() - 1).ToString();
+
+    private void BtnStudioStepsPlus_Click(object sender, RoutedEventArgs e) =>
+        TxtStudioSteps.Text = System.Math.Min(ModLinkGames.StudioMaxSteps, StudioSteps() + 1).ToString();
+
+    /// <summary>The typed steps per press, clamped to what a press can send (empty or 0 = 1).</summary>
+    private int StudioSteps() =>
+        int.TryParse(TxtStudioSteps.Text, out int n) ? System.Math.Clamp(n, 1, ModLinkGames.StudioMaxSteps) : 1;
+
+    private void SetStudioParams(int track, string direction, int steps)
+    {
+        EnsureStudioParamCombos();
+        CbStudioTrack.SelectedIndex = System.Math.Clamp(track, 1, 8) - 1;
+        TxtStudioSteps.Text = System.Math.Clamp(steps, 1, ModLinkGames.StudioMaxSteps).ToString();
+        _studioPendingDir = direction;
+    }
+
+    private string? _studioPendingDir;
+
+    /// <summary>Shows the rows the selected Studio Pro card takes (track; direction, with Push
+    /// only for a V-Pot; steps only for a turn) and refills the direction list for it.</summary>
+    private void UpdateStudioParams()
+    {
+        string? cmd = CbComboValue.SelectedItem is ComboBoxItem ci ? ci.Tag as string : null;
+        var family = _comboPanelTag == ModLinkGames.StudioActionType ? ModLinkGames.StudioFamilyOf(cmd) : null;
+        PnlStudioParams.Visibility = family is null ? Visibility.Collapsed : Visibility.Visible;
+        if (family is null) return;
+
+        EnsureStudioParamCombos();
+        RowStudioTrack.Visibility = family.Track ? Visibility.Visible : Visibility.Collapsed;
+        RowStudioDir.Visibility = family.Direction ? Visibility.Visible : Visibility.Collapsed;
+
+        string want = _studioPendingDir
+                      ?? (CbStudioDir.SelectedItem as ComboBoxItem)?.Tag as string ?? ModLinkGames.DirCw;
+        _studioPendingDir = null;
+        CbStudioDir.Items.Clear();
+        CbStudioDir.Items.Add(new ComboBoxItem { Content = Loc.Get("studio_dir_cw"), Tag = ModLinkGames.DirCw });
+        CbStudioDir.Items.Add(new ComboBoxItem { Content = Loc.Get("studio_dir_ccw"), Tag = ModLinkGames.DirCcw });
+        if (family.Push)
+            CbStudioDir.Items.Add(new ComboBoxItem { Content = Loc.Get("studio_dir_push"), Tag = ModLinkGames.DirPush });
+        CbStudioDir.SelectedItem = CbStudioDir.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => (string)i.Tag == want) ?? CbStudioDir.Items[0];
+        UpdateStudioStepsRow();
+    }
+
+    private void CbStudioDir_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStudioStepsRow();
+
+    private void UpdateStudioStepsRow()
+    {
+        string? cmd = CbComboValue.SelectedItem is ComboBoxItem ci ? ci.Tag as string : null;
+        var family = ModLinkGames.StudioFamilyOf(cmd);
+        bool push = (CbStudioDir.SelectedItem as ComboBoxItem)?.Tag as string == ModLinkGames.DirPush;
+        RowStudioSteps.Visibility = family is { Direction: true } && !push ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateComboManageButtons(string tag)
     {
         BtnGhManage.Visibility = tag == "googlehome" ? Visibility.Visible : Visibility.Collapsed;
@@ -303,6 +388,7 @@ public partial class ButtonActionDialog
         BtnSpotifySettings.Visibility = tag == "spotify" ? Visibility.Visible : Visibility.Collapsed;
         PnlSpotifyDevice.Visibility = tag == "spotify" ? Visibility.Visible : Visibility.Collapsed;
         PnlEdShortcut.Visibility = tag == "dp_edstatus" ? Visibility.Visible : Visibility.Collapsed;
+        if (tag != ModLinkGames.StudioActionType) PnlStudioParams.Visibility = Visibility.Collapsed;
         BtnDiscordSettings.Visibility = tag == "discord" ? Visibility.Visible : Visibility.Collapsed;
         BtnAudioDeviceRefresh.Visibility = tag == "audiodevice" ? Visibility.Visible : Visibility.Collapsed;
         BtnScreenProbeEdit.Visibility = tag == "dp_screen" ? Visibility.Visible : Visibility.Collapsed;
@@ -364,6 +450,7 @@ public partial class ButtonActionDialog
     {
         UpdateComboArgVisibility();
         UpdateSubActionCrumb();
+        UpdateStudioParams();
         if (_comboPanelTag == "dp_sysmon") { RefreshSysMonPanel(); RefreshLivePreview(); }
     }
 
@@ -815,6 +902,12 @@ public partial class ButtonActionDialog
             return ActionTypeHelper.BuildEdStatusValue(
                 cmd, BuildShortcut(ChkEdCtrl, ChkEdShift, ChkEdAlt, ChkEdWin, CbEdKeyValue),
                 SelectedEdColor(), RbEdBlink.IsChecked == true);
+
+        // A Studio Pro family card carries its track / direction / steps in the value.
+        if (_comboPanelTag == ModLinkGames.StudioActionType && ModLinkGames.StudioFamilyOf(cmd) is not null)
+            return ModLinkGames.StudioCompose(cmd, CbStudioTrack.SelectedIndex + 1,
+                CbStudioDir.SelectedItem is ComboBoxItem d ? (string)d.Tag : ModLinkGames.DirCw,
+                StudioSteps());
 
         string arg = "";
         if (_comboPanelTag is not null && CommandNeedsArg(_comboPanelTag, cmd))

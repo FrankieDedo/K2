@@ -41,6 +41,43 @@ public sealed partial class ButtonActionEngine : IDisposable
     /// clip a deliberate hold.</summary>
     private static readonly TimeSpan HeldShortcutMaxAge = TimeSpan.FromSeconds(20);
 
+    /// <summary>Typematic repeat for the held shortcut pressed LAST (<see cref="_typematicButton"/>),
+    /// like a physical keyboard: Windows only auto-repeats hardware keys, never an injected
+    /// key-down, so a key remapped to e.g. Right Arrow would move the caret once and stop.
+    /// Delay and rate follow the user's Windows keyboard settings.</summary>
+    private System.Windows.Threading.DispatcherTimer? _typematicTimer;
+    private int _typematicButton = -1;
+
+    private void StartTypematic(int buttonIndex, string value)
+    {
+        StopTypematic();
+        // SystemParameters: delay 0..3 = 250..1000 ms, speed 0..31 = ~2.5..30 repeats/s.
+        double delayMs = 250 * (Math.Clamp(System.Windows.SystemParameters.KeyboardDelay, 0, 3) + 1);
+        double rateMs = 1000.0 / (2.5 + 27.5 * Math.Clamp(System.Windows.SystemParameters.KeyboardSpeed, 0, 31) / 31.0);
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delayMs) };
+        timer.Tick += (_, _) =>
+        {
+            if (!_heldShortcuts.TryGetValue(buttonIndex, out var held)) { StopTypematic(); return; }
+            // Up edge lost (unplugged mid-press, …): never repeat forever.
+            if (DateTime.UtcNow - held.Since > HeldShortcutMaxAge) { SweepStaleHeld(); return; }
+            if (!HotkeySender.TryRepeat(value)) { StopTypematic(); return; }
+            timer.Interval = TimeSpan.FromMilliseconds(rateMs);
+        };
+        _typematicTimer = timer;
+        _typematicButton = buttonIndex;
+        timer.Start();
+    }
+
+    /// <summary>Stops the repeat — for <paramref name="buttonIndex"/> only when given, so lifting
+    /// an older held key doesn't stop the newer one that is repeating.</summary>
+    private void StopTypematic(int buttonIndex = -1)
+    {
+        if (buttonIndex >= 0 && buttonIndex != _typematicButton) return;
+        _typematicTimer?.Stop();
+        _typematicTimer = null;
+        _typematicButton = -1;
+    }
+
     public ButtonActionEngine(IActionHost host)
     {
         _host = host;
@@ -99,6 +136,7 @@ public sealed partial class ButtonActionEngine : IDisposable
         ReleaseTrigger(buttonIndex);
         if (!_heldShortcuts.TryGetValue(buttonIndex, out var held)) return;
         _heldShortcuts.Remove(buttonIndex);
+        StopTypematic(buttonIndex);
         HotkeySender.TryHoldUp(held.Value, out _);
         _host.Log($"[EXEC] keys hold-up -> \"{held.Value}\"");
     }
@@ -108,6 +146,15 @@ public sealed partial class ButtonActionEngine : IDisposable
     public void ReleaseAllHeld()
     {
         CancelAllTriggers();
+        ReleaseHeldKeys();
+    }
+
+    /// <summary>Lifts the held shortcuts only, leaving timed triggers alone (a trigger may itself be
+    /// what is switching profile). Call when a device's key list is rebuilt: the up edge is matched
+    /// by index, which no longer means the same key afterwards.</summary>
+    public void ReleaseHeldKeys()
+    {
+        StopTypematic();
         if (_heldShortcuts.Count == 0) return;
         foreach (var kv in _heldShortcuts) HotkeySender.TryHoldUp(kv.Value.Value, out _);
         _host.Log($"[EXEC] released {_heldShortcuts.Count} held shortcut(s)");
@@ -125,6 +172,7 @@ public sealed partial class ButtonActionEngine : IDisposable
         if (stale is null) return;
         foreach (var idx in stale)
         {
+            StopTypematic(idx);
             HotkeySender.TryHoldUp(_heldShortcuts[idx].Value, out _);
             _host.Log($"[EXEC] stale hold force-released -> \"{_heldShortcuts[idx].Value}\"");
             _heldShortcuts.Remove(idx);
@@ -161,6 +209,7 @@ public sealed partial class ButtonActionEngine : IDisposable
             if (HotkeySender.TryHoldDown(value, out var err))
             {
                 _heldShortcuts[buttonIndex] = (value, DateTime.UtcNow);
+                StartTypematic(buttonIndex, value);
                 log($"[EXEC] keys hold-down -> \"{value}\"");
                 return;
             }
@@ -186,6 +235,7 @@ public sealed partial class ButtonActionEngine : IDisposable
         {
             case "url":
                 if (string.IsNullOrWhiteSpace(value)) { Log("[EXEC] url without payload"); break; }
+                value = NormalizeUrl(value);
                 ShellLauncher.Start(value);
                 Log($"[EXEC] url -> {value}");
                 break;
@@ -509,6 +559,13 @@ public sealed partial class ButtonActionEngine : IDisposable
                 Log($"[EXEC] macro -> {value}");
                 break;
 
+            case ModLinkGames.StudioActionType:
+                // Fender Studio Pro over Mackie Control: the transport lives in K2.App. Reached
+                // from every host but the DisplayPad, which presses its Studio keys itself.
+                if (ModLinkGames.StudioPress is { } press) press(value, Log);
+                else Log($"[EXEC] {type}: no Mackie Control transport");
+                break;
+
             case "pcinfo":
             case "clock":
                 Log($"[EXEC] {type}: dynamic rendering not yet implemented (payload \"{value}\")");
@@ -589,7 +646,7 @@ public sealed partial class ButtonActionEngine : IDisposable
         switch (type)
         {
             case "url":
-                ShellLauncher.Start(value); break;
+                ShellLauncher.Start(NormalizeUrl(value)); break;
             case Services.SteamLibrary.ActionType:
                 if (Services.SteamLibrary.ParseValue(value) is { } steamGame)
                     ShellLauncher.Start(Services.SteamLibrary.LaunchUri(steamGame.AppId));
@@ -720,12 +777,45 @@ public sealed partial class ButtonActionEngine : IDisposable
     /// a legacy plain string (a raw URL, or empty) predating that payload — in which case
     /// we fall back to the original behavior: open the URL with the OS default browser.
     /// </summary>
+    /// <summary>Adds "https://" to a bare address like "google.it" — without a scheme, explorer.exe
+    /// and browsers launched with the address as a command-line argument may treat it as a file
+    /// name or search term instead of opening the site. Anything that is not clearly a bare web
+    /// address is left untouched: any "scheme:" value ("ms-settings:display", "spotify:album:…",
+    /// "shell:startup", "mailto:"), local/UNC paths, existing files, and plain program names
+    /// ("calc", "notepad.exe") that ShellExecute resolves by itself.</summary>
+    internal static string NormalizeUrl(string url)
+    {
+        url = url.Trim();
+        if (url.Length == 0 || url.Contains("://")) return url;
+        if ((url.Length > 1 && url[1] == ':') || url.StartsWith("\\\\") || url.StartsWith("%")) return url; // C:\…, \\server, %var%
+
+        var m = System.Text.RegularExpressions.Regex.Match(url, @"^([A-Za-z][A-Za-z0-9+.\-]*):(.*)$");
+        if (m.Success)
+        {
+            // "host:port[/path]" is an address; everything else with a colon is a URI scheme.
+            string head = m.Groups[1].Value, rest = m.Groups[2].Value;
+            bool hostLike = head.Contains('.') || head.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+            bool portLike = System.Text.RegularExpressions.Regex.IsMatch(rest, @"^\d{1,5}([/?#].*)?$");
+            return hostLike && portLike ? "https://" + url : url;
+        }
+
+        // No scheme: a web address has a dot (or is localhost) and no spaces, and is not a program.
+        string host = url.Split('/', '?', '#')[0];
+        bool webLike = !url.Contains(' ')
+                       && (host.Contains('.') || host.Equals("localhost", StringComparison.OrdinalIgnoreCase));
+        if (!webLike) return url;
+        foreach (var ext in new[] { ".exe", ".bat", ".cmd", ".com", ".lnk", ".msc", ".cpl", ".ps1", ".url" })
+            if (url.EndsWith(ext, StringComparison.OrdinalIgnoreCase) && !url.Contains('/')) return url;
+        try { if (System.IO.File.Exists(url) || System.IO.Directory.Exists(url)) return url; } catch { }
+        return "https://" + url;
+    }
+
     private static void RunBrowserAction(string value, Action<string> log)
     {
         var spec = BrowserActionPayload.Parse(value);
         if (spec is null)
         {
-            var url = string.IsNullOrWhiteSpace(value) ? "https://duckduckgo.com" : value;
+            var url = string.IsNullOrWhiteSpace(value) ? "https://duckduckgo.com" : NormalizeUrl(value);
             ShellLauncher.Start(url);
             log($"[EXEC] browser -> {url}");
             return;
@@ -739,14 +829,15 @@ public sealed partial class ButtonActionEngine : IDisposable
         {
             // "Other" with no path (or a known browser that's no longer installed):
             // fall back to the OS default browser, same as the legacy behavior.
-            var url = string.IsNullOrWhiteSpace(spec.Url) ? "https://duckduckgo.com" : spec.Url;
+            var url = string.IsNullOrWhiteSpace(spec.Url) ? "https://duckduckgo.com" : NormalizeUrl(spec.Url);
             ShellLauncher.Start(url);
             log($"[EXEC] browser -> default -> {url}");
             return;
         }
 
-        ShellLauncher.Start(exe, string.IsNullOrWhiteSpace(spec.Url) ? "" : spec.Url);
-        log($"[EXEC] browser -> {exe} {spec.Url}");
+        var target = string.IsNullOrWhiteSpace(spec.Url) ? "" : NormalizeUrl(spec.Url);
+        ShellLauncher.Start(exe, target);
+        log($"[EXEC] browser -> {exe} {target}");
     }
 
 }

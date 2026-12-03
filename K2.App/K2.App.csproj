@@ -10,7 +10,7 @@
          GitHub release tag the Settings tab's update-checker compares itself against
          (see Services/UpdateChecker.cs). Bump this in the release PR so unstamped local test
          builds report the same version as the shipped release. -->
-    <Version>1.4.3</Version>
+    <Version>1.4.4</Version>
     <!-- ColorDialog nativo (System.Windows.Forms.ColorDialog) usato dal
          pannello "Illuminazione RGB" del tab Everest Max: WPF non ne include
          uno e introdurre una libreria NuGet sarebbe overkill. -->
@@ -187,6 +187,8 @@
     <Resource Include="Assets\Home\makalu_max.png" />
     <Resource Include="Assets\Home\macropad.png" />
     <Resource Include="Assets\Home\displaypad.png" />
+    <Resource Include="Assets\Home\tent_phone.png" />
+    <Resource Include="Assets\Home\tent_tablet.png" />
   </ItemGroup>
 
   <!-- Icon gallery: Base Camp's own pre-made key-icon art (default-profile + per-app

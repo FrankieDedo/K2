@@ -49,6 +49,7 @@ If you need a more detailed guide, check this out: <a href='https://github.com/F
   <li><strong>Persistent logs</strong> — keep every session's log with its date and time in the name instead of resetting it on the next start</li>
   <li><strong>Macro step editing</strong> — set the delay before any step (or apply one delay to every line), re-record a single key, and insert recorded steps or K2 actions above or below any step</li>
   <li><strong>Device order</strong> — choose the order the connected devices appear in</li>
+  <li><strong>K2 Camping Tent</strong> — use an Android phone or tablet as a virtual DisplayPad / Display Dial and a mini K2 remote. The app is in its own repository: <a href="https://github.com/FrankieDedo/K2-Camping-Tent/releases/latest">download the latest K2 Camping Tent APK</a></li>
 </ul>
 </details>
 

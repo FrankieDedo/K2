@@ -332,14 +332,8 @@ public partial class DpKeyConfigDialog : Window
 
     private void BtnLoadImage_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog
-        {
-            Title  = "Choose image for key",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        _pendingPath = dlg.FileName;
+        if (K2.Core.ImageImport.Pick(this, "Choose image for key", gif: true) is not string picked) return;
+        _pendingPath = picked;
         _spec.Text = null;          // freshly loaded image has no caption of its own yet
         _spec.DefaultIcon = false;
         ChkDefaultIcon.IsChecked = false;

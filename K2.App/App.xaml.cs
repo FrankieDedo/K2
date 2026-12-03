@@ -314,6 +314,9 @@ public partial class App : Application
         // Before any window: the action dialog asks K2.Core for a game profile's spec, and for a
         // profile the user built that answer can only come from K2.App's studio store.
         GameProfileCatalog.PublishCustomProfiles();
+        // Studio Pro keys bound outside the DisplayPad (the Everest crown) reach the MIDI
+        // transport through K2.Core's engine, which cannot see K2.App's services.
+        ModLinkGames.StudioPress = (v, log) => Services.DpLiveTileService.StudioPress(v, log);
 
         // The game-profile module ships and updates separately from K2 (see
         // K2.Core/GameProfileModule.cs), so it has to be in before anything reads the catalogue.

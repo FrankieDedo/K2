@@ -56,14 +56,8 @@ public partial class CellConfigDialog : Window
 
     private void BtnLoadImage_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog
-        {
-            Title  = "Choose image for key",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        _pendingPath  = dlg.FileName;
+        if (K2.Core.ImageImport.Pick(this, "Choose image for key") is not string picked) return;
+        _pendingPath  = picked;
         _rotation     = 0;
         Rb0.IsChecked = true;
         RefreshImagePreview();
