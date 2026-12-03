@@ -43,6 +43,8 @@ public partial class DpDeviceMapWindow : Window
     public DpDeviceMapWindow(IDisplayPadClient dpClient, IReadOnlyDictionary<int, string> currentLabels, Action onApplied)
     {
         InitializeComponent();
+        // Phones (virtual pads) have no USB port to map: look through to the physical backend.
+        if (dpClient is K2.App.Services.Tent.TentDisplayPadClient tent) dpClient = tent.Inner;
         _raw = dpClient is RemappingDisplayPadClient rc ? rc.RawInner : dpClient;
         _onApplied = onApplied;
         LvDpDeviceMap.ItemsSource = _rows;

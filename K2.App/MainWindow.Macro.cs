@@ -924,6 +924,15 @@ public partial class MainWindow
             case 0x22: return "Page Down";
         }
 
+        // Character keys (digits, letters, OEM punctuation): show what the key
+        // types on the user's layout — "Ü", "ß", "Z" on QWERTZ — instead of the
+        // US-centric enum name ("Oem1", "OemOpenBrackets"). Issue #35.
+        if ((vk >= 0x30 && vk <= 0x5A) || (vk >= 0xBA && vk <= 0xC0) || (vk >= 0xDB && vk <= 0xDF) || vk == 0xE2)
+        {
+            string? ch = K2.App.Services.HidKeyboardUsage.VirtualKeyToChar(vk);
+            if (ch != null) return ch;
+        }
+
         var key = (System.Windows.Forms.Keys)vk;
         string s = key.ToString();
         // "D1".."D0" -> plain digit

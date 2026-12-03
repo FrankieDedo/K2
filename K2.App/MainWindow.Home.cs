@@ -52,9 +52,19 @@ public partial class MainWindow
             // DisplayPad: one tile per connected unit (its tabs are added/removed
             // outright by DpRefreshDevices, not toggled via SetDeviceTabVisible).
             else if (tag.StartsWith("dp_"))
-                _homeTiles.Add(new HomeDeviceTile(
-                    tab.Header as string ?? Loc.Get("tab_displaypad"),
-                    HomeImage("displaypad.png"), tab));
+            {
+                string name = tab.Header as string ?? Loc.Get("tab_displaypad");
+                _homeTiles.Add(DpHomeImageFile(tag) switch
+                {
+                    // The phone is an upright picture: pulled in from the right edge.
+                    "tent_phone.png" => new HomeDeviceTile(name, HomeImage("tent_phone.png"), tab, imageRight: 80),
+                    // The tablet fills its picture edge to edge: smaller than the others and
+                    // kept inside the card instead of bleeding past its corner.
+                    "tent_tablet.png" => new HomeDeviceTile(name, HomeImage("tent_tablet.png"), tab,
+                        imageWidth: 220, imageHeight: 164, imageRight: 10, imageBottom: 0),
+                    var file => new HomeDeviceTile(name, HomeImage(file), tab),
+                });
+            }
             else if (ReferenceEquals(tab, TabMacroPad))
                 _homeTiles.Add(new HomeDeviceTile(
                     tab.Header as string ?? Loc.Get("tab_macropad"),
@@ -88,6 +98,15 @@ public partial class MainWindow
         Ev60NumpadPosition.Right => "everest60_right.png",
         _                        => "everest60.png",
     };
+
+    /// <summary>A DisplayPad hosted by the K2 Camping Tent app shows the device it really
+    /// is — a phone or a tablet — instead of the DisplayPad artwork.</summary>
+    private static string DpHomeImageFile(string tag)
+    {
+        if (!int.TryParse(tag[3..], out int id) || !Services.Tent.TentDisplayPadClient.IsVirtual(id))
+            return "displaypad.png";
+        return Services.Tent.TentPhoneStore.IsTablet(id) ? "tent_tablet.png" : "tent_phone.png";
+    }
 
     private string MkHomeImageFile() =>
         _mkInfo.Model == MakaluService.Model.MakaluMax ? "makalu_max.png" : "makalu67.png";

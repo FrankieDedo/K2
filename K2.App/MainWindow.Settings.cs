@@ -475,6 +475,10 @@ public partial class MainWindow
 
         CkSyncAcrossDevices.IsChecked = AppSettings.SyncAcrossDevices;
         CkGameProfilesEnabled.IsChecked = AppSettings.GameProfilesEnabled;
+        CkTentEnabled.IsChecked = AppSettings.TentEnabled;
+        CkTentShowDial.IsChecked = AppSettings.TentShowDial;
+        CkTentShowAddButton.IsChecked = AppSettings.TentShowAddButton;
+        RefreshTentStatus();
         CkSyncLightingAcrossDevices.IsChecked = AppSettings.SyncLightingAcrossDevices;
 
         InitAppFontCombo();
@@ -875,6 +879,16 @@ public partial class MainWindow
     private void OnSignalRgbStateChanged(bool running)
         => Dispatcher.BeginInvoke(new Action(RefreshSignalRgbStatus));
 
+    /// <summary>SignalRGB notice clicked: land on Settings, scrolled to the SignalRGB group.</summary>
+    private void BtnSignalRgbBanner_Click(object sender, RoutedEventArgs e)
+    {
+        BtnSettingsTab_Click(this, new RoutedEventArgs());
+        // After layout: the Settings panel has only just become visible, and BringIntoView on
+        // an element that hasn't been measured yet scrolls nowhere.
+        Dispatcher.BeginInvoke(new Action(GbAppSignalRgb.BringIntoView),
+                               System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void RefreshSignalRgbStatus()
     {
         string? install = Services.SignalRgbGuard.InstallDirectory();
@@ -882,10 +896,13 @@ public partial class MainWindow
             ? Loc.Get("settings_signalrgb_status_missing")
             : string.Format(Loc.Get("settings_signalrgb_status_installed"), install);
 
-        if (Services.SignalRgbGuard.LightingYielded)
+        bool yielded = Services.SignalRgbGuard.LightingYielded;
+        if (yielded)
             text += Environment.NewLine + Loc.Get("settings_signalrgb_status_running");
 
         TxtSignalRgbStatus.Text = text;
+        // Window-wide notice: without it the Lighting sections look broken (issue #34).
+        BtnSignalRgbBanner.Visibility = yielded ? Visibility.Visible : Visibility.Collapsed;
 
         bool installed = Services.SignalRgbGuard.K2PluginsInstalled();
         BtnSignalRgbRemovePlugins.IsEnabled = installed;

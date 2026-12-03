@@ -40,10 +40,12 @@ public partial class MainWindow
     // id, immune to the SDK renumbering a pad when its USB port changes — see
     // RemappingDisplayPadClient/DisplayPadDeviceMap and the "DisplayPad device mapping"
     // popup in General Settings (DpDeviceMapWindow).
-    private readonly IDisplayPadClient _dpClient = new RemappingDisplayPadClient(
+    // TentDisplayPadClient (outermost) adds the phones connected through the K2 Camping Tent
+    // app as virtual DisplayPads (ids >= TentServer.FirstDeviceId) — see MainWindow.Tent.cs.
+    private readonly K2.App.Services.Tent.TentDisplayPadClient _dpClient = new(new RemappingDisplayPadClient(
         AppSettings.DisplayPadNativeEngine
             ? new DisplayPadNativeClient()
-            : new DisplayPadSatelliteClient());
+            : new DisplayPadSatelliteClient()));
     /// <summary>Internal (not private): read directly by <see cref="DisplayPadBackgroundActionHost"/>,
     /// which executes actions for connected pads other than the foreground tab (see
     /// <see cref="DpActivateBackgroundDevice"/>) and cannot go through the UI-bound fields.</summary>
@@ -285,6 +287,7 @@ public partial class MainWindow
         _dpClient.PlugEvent += OnDpPlug;
         _dpClient.ProgressEvent += OnDpProgress;
         _dpClient.SatelliteLog += (_, msg) => Dispatcher.BeginInvoke(() => DpLog(msg));
+        InitTent();
 
         InitDpSectionNav();
     }
@@ -993,13 +996,8 @@ public partial class MainWindow
 
         btnBrowse.Click += (_, _) =>
         {
-            var ofd = new OpenFileDialog
-            {
-                Title  = Loc.Get("dp_fullscreen_dialog_title"),
-                Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*"
-            };
-            if (ofd.ShowDialog(dlg) != true) return;
-            pendingPath = ofd.FileName;
+            if (K2.Core.ImageImport.Pick(dlg, Loc.Get("dp_fullscreen_dialog_title"), gif: true) is not string pickedFs) return;
+            pendingPath = pickedFs;
             lblCurrent.Text = Loc.Get("dp_fullscreen_current", Path.GetFileName(pendingPath));
             RefreshPreview();
         };
@@ -1223,14 +1221,8 @@ public partial class MainWindow
     private void BtnDpDefaultBgEdit_Click(object sender, RoutedEventArgs e)
     {
         if (DpSelectedDeviceId() is not int id) return;
-        var ofd = new Microsoft.Win32.OpenFileDialog
-        {
-            Title  = Loc.Get("dp_default_bg_dialog_title"),
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*",
-        };
-        if (ofd.ShowDialog(this) != true) return;
-
-        string? cropped = ImageCropDialog.Show(this, ofd.FileName,
+        if (K2.Core.ImageImport.Pick(this, Loc.Get("dp_default_bg_dialog_title")) is not string src) return;
+        string? cropped = ImageCropDialog.Show(this, src,
             DpHidNative.IconSize, DpHidNative.IconSize, Loc.Get("dp_default_bg_dialog_title"));
         if (cropped is null) return;
 
@@ -1247,7 +1239,7 @@ public partial class MainWindow
         if (old is not null && !string.Equals(old, dest, StringComparison.OrdinalIgnoreCase))
             try { File.Delete(old); } catch { }
 
-        DpLog($"[BG] device {id} default icon background <- {Path.GetFileName(ofd.FileName)}");
+        DpLog($"[BG] device {id} default icon background <- {Path.GetFileName(src)}");
         LblStatus.Text = Loc.Get("dp_default_bg_set_ok");
         DpRefreshDefaultBgUi(id);
         DpRerenderDefaultIcons(id);
@@ -2376,13 +2368,27 @@ public partial class MainWindow
 
         try
         {
-            var doc  = System.Xml.Linq.XDocument.Load(dlg.FileName);
+            DpImportProfileXml(id, System.Xml.Linq.XDocument.Load(dlg.FileName),
+                Path.GetFileNameWithoutExtension(dlg.FileName));
+        }
+        catch (Exception ex)
+        {
+            DpLog($"[ERR] import XML: {ex.Message}");
+        }
+    }
+
+    /// <summary>Imports a profile XML (Base Camp or K2 format) into a fresh slot of the
+    /// SELECTED DisplayPad <paramref name="id"/> and switches to it. Shared by the "Import XML"
+    /// button and by a profile sent from the K2 Camping Tent phone app.</summary>
+    private void DpImportProfileXml(int id, System.Xml.Linq.XDocument doc, string fallbackName)
+    {
+        try
+        {
             var root = doc.Root;
             if (root is null) return;
 
             // Profile display name from <ProfileName>
-            string profileName = root.Element("ProfileName")?.Value
-                                 ?? Path.GetFileNameWithoutExtension(dlg.FileName);
+            string profileName = root.Element("ProfileName")?.Value ?? fallbackName;
 
             // BC XML structure: <DisplayPadKeyBindings>/<DisplayPadLayerBidings>
             var bindings = root.Descendants("DisplayPadLayerBidings").ToList();
@@ -3360,14 +3366,7 @@ public partial class MainWindow
         if (!IsDpKeyBindingSectionActive) return;
         if (DpKeyFromMenu(sender) is not DisplayPadKey key) return;
         if (DpSelectedDeviceId() is not int id) return;
-        var dlg = new OpenFileDialog
-        {
-            Title  = $"Choose image for key #{key.Index}",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        string picked = dlg.FileName;
+        if (K2.Core.ImageImport.Pick(this, $"Choose image for key #{key.Index}", gif: true) is not string picked) return;
         if (!DpGifAnimator.IsAnimatedGif(picked))
         {
             string? cropped = ImageCropDialog.Show(this, picked,
@@ -3596,6 +3595,7 @@ public partial class MainWindow
     /// hidden while it happens to be the active section, falls back to "Key Binding".</summary>
     private void UpdateDpPagesTabVisibility()
     {
+        UpdateDpTentSections();
         bool hasPages = DpSelectedDeviceId() is int id && _dpStore.ListAllPages(id).Count > 0;
 
         RbDpSecPages.Visibility = hasPages ? Visibility.Visible : Visibility.Collapsed;
@@ -3759,6 +3759,28 @@ public partial class MainWindow
     // Refresh / Persistence
     // ================================================================
 
+    /// <summary>Drops everything K2 remembers about a pad that went away (or moved to another
+    /// phone): its animations and its background-activation bookkeeping, so that if it shows up
+    /// again it is treated as "never activated" and re-uploaded.</summary>
+    private void DpForgetDevice(int goneId)
+    {
+        DpGifAnimator.StopAllForDevice(goneId);
+        DpFullscreenAnimator.Stop(goneId);
+        // Forget this device's background-activation bookkeeping too: its onboard icon
+        // memory won't survive the replug, so if it comes back it must be treated as
+        // "never activated" again (re-uploaded), not silently skipped — see the
+        // "already tracked" guard below.
+        _dpBgPageId.Remove(goneId);
+        _dpBgPageHistory.Remove(goneId);
+        if (_dpAutoOffTimers.Remove(goneId, out var goneTimer)) goneTimer.Dispose();
+        if (_dpScreensaverTimers.Remove(goneId, out var goneSs)) goneSs.Dispose();
+        _dpScreensaverShowing.Remove(goneId);
+        _dpScreensaverWakeKey.Remove(goneId);
+        _dpEmojiBrowser.Remove(goneId);
+        _dpDiscordRoom.Remove(goneId);
+        _dpSavedBrightness.Remove(goneId);
+    }
+
     private void DpRefreshDevices()
     {
         int? prevActive = _activeDpDeviceId;
@@ -3780,23 +3802,8 @@ public partial class MainWindow
         // animation still looping for it (it would otherwise just spin uploading to a
         // pad the client has already dropped; harmless but wasteful).
         foreach (var goneId in previousIds.Except(ids))
-        {
-            DpGifAnimator.StopAllForDevice(goneId);
-            DpFullscreenAnimator.Stop(goneId);
-            // Forget this device's background-activation bookkeeping too: its onboard icon
-            // memory won't survive the replug, so if it comes back it must be treated as
-            // "never activated" again (re-uploaded), not silently skipped — see the
-            // "already tracked" guard below.
-            _dpBgPageId.Remove(goneId);
-            _dpBgPageHistory.Remove(goneId);
-            if (_dpAutoOffTimers.Remove(goneId, out var goneTimer)) goneTimer.Dispose();
-            if (_dpScreensaverTimers.Remove(goneId, out var goneSs)) goneSs.Dispose();
-            _dpScreensaverShowing.Remove(goneId);
-            _dpScreensaverWakeKey.Remove(goneId);
-            _dpEmojiBrowser.Remove(goneId);
-            _dpDiscordRoom.Remove(goneId);
-            _dpSavedBrightness.Remove(goneId);
-        }
+            DpForgetDevice(goneId);
+
         var items = new List<DpDeviceItem>();
         int progressive = 1;
         foreach (var id in ids)
@@ -3817,7 +3824,10 @@ public partial class MainWindow
             if (br < 0 && _dpStore.GetBrightness(id) is int savedBr && _dpClient.SetBrightness(id, savedBr))
                 br = savedBr;
             // Use custom name if set, otherwise default progressive label
-            string defaultLabel = $"DisplayPad {progressive}";
+            // A phone (virtual pad) is named after itself and doesn't take a "DisplayPad N" slot.
+            string? phoneName = K2.App.Services.Tent.TentDisplayPadClient.VirtualName(id);
+            string defaultLabel = phoneName ?? $"DisplayPad {progressive}";
+            if (phoneName != null) progressive--;
             string label = _dpStore.GetSetting($"device.{id}.name") ?? defaultLabel;
             _dpDeviceLabels[id] = label;
             _dpDevices.Add(new DpDeviceRow

@@ -97,6 +97,10 @@ public sealed class KeyIconSpec
     /// the key's own icon.</summary>
     public System.Collections.Generic.Dictionary<string, string>? ModifierImages { get; set; }
 
+    /// <summary>The right-hand modifiers have their own pictures in <see cref="ModifierImages"/>
+    /// ("rctrl"…); off = they show the left ones'. Mirrors <see cref="TriggerPayload.RightSeparate"/>.</summary>
+    public bool ModifierRightSeparate { get; set; }
+
     // -----------------------------------------------------------------
     // Serialization — one JSON blob stored in a single DB column, so adding a field later
     // needs no schema migration.

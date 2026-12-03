@@ -648,7 +648,13 @@ public partial class MainWindow
         if (sourceIndex < 0 || sourceIndex >= _keys.Length) return;
         var sourceKey = _keys[sourceIndex];
         if (ReferenceEquals(sourceKey, targetKey)) return;
+        MpSwapKeys(id, sourceKey, targetKey);
+    }
 
+    /// <summary>Swaps the actions of two keys of the active MacroPad's current profile (drag and
+    /// drop here, and the K2 Camping Tent remote).</summary>
+    private void MpSwapKeys(int id, MacroPadKey sourceKey, MacroPadKey targetKey)
+    {
         (sourceKey.ActionType, targetKey.ActionType)   = (targetKey.ActionType, sourceKey.ActionType);
         (sourceKey.ActionValue, targetKey.ActionValue) = (targetKey.ActionValue, sourceKey.ActionValue);
 
@@ -668,7 +674,19 @@ public partial class MainWindow
         if (CurrentDeviceId() is not int id) return;
         Log($"[UI] Active MacroPad device: {id}");
 
-        // Load the saved matrix→key map for this device.
+        LoadMpKeyMap(id);
+        MpRefreshProfiles(id);
+        ReloadCurrentProfile();
+        _mpBindingsLoadedFor = id;
+    }
+
+    /// <summary>Device whose key map + actions are in <see cref="_keys"/>/<see cref="_matrixToIndex"/>
+    /// (null = none yet).</summary>
+    private int? _mpBindingsLoadedFor;
+
+    /// <summary>Loads the saved matrix→key map for <paramref name="id"/>.</summary>
+    private void LoadMpKeyMap(int id)
+    {
         _matrixToIndex.Clear();
         foreach (var k in _keys) k.KeyMatrix = null;
         foreach (var (matrix, index) in _store.GetKeyMap(id))
@@ -676,9 +694,38 @@ public partial class MainWindow
             _matrixToIndex[matrix] = index;
             if (index >= 0 && index < _keys.Length) _keys[index].KeyMatrix = matrix;
         }
+    }
 
+    /// <summary>Loads key map + actions of the current profile WITHOUT touching lighting/flash, so
+    /// the MacroPad's keys work from startup even if its tab is never opened (before this, key
+    /// presses arrived but mapped to nothing until the user visited the MacroPad tab).</summary>
+    private void EnsureMpBindingsLoaded(int id)
+    {
+        if (_mpBindingsLoadedFor == id) return;
+        LoadMpKeyMap(id);
         MpRefreshProfiles(id);
-        ReloadCurrentProfile();
+        LoadMpActions(id, " (background)");
+        _mpBindingsLoadedFor = id;
+    }
+
+    /// <summary>Fills <see cref="_keys"/> with the actions of the selected profile of
+    /// <paramref name="id"/> (null = no device: just clears them).</summary>
+    private void LoadMpActions(int? id, string logNote = "")
+    {
+        foreach (var k in _keys) { k.ActionType = null; k.ActionValue = null; }
+        if (id is int dev)
+        {
+            int profile = CurrentProfile();
+            var rows = _store.LoadProfile(dev, profile);
+            foreach (var r in rows)
+            {
+                if (r.KeyIndex < 0 || r.KeyIndex >= _keys.Length) continue;
+                _keys[r.KeyIndex].ActionType  = r.ActionType;
+                _keys[r.KeyIndex].ActionValue = r.ActionValue;
+            }
+            Log($"[DB  ] loaded {rows.Count} actions for device={dev} profile={profile}{logNote}");
+        }
+        RefreshMpMappedKeys();
     }
 
     private void LstMpProfile_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -785,25 +832,7 @@ public partial class MainWindow
     /// <summary>Reloads from DB the actions for the current (device, profile) into the grid.</summary>
     private void ReloadCurrentProfile()
     {
-        foreach (var k in _keys) { k.ActionType = null; k.ActionValue = null; }
-        if (CurrentDeviceId() is not int id)
-        {
-            RefreshMpMappedKeys();
-            ReloadMacroLedForProfileSwitch();
-            InitMpSettingsPanel();
-            return;
-        }
-        int profile = CurrentProfile();
-        var rows = _store.LoadProfile(id, profile);
-        foreach (var r in rows)
-        {
-            if (r.KeyIndex < 0 || r.KeyIndex >= _keys.Length) continue;
-            _keys[r.KeyIndex].ActionType  = r.ActionType;
-            _keys[r.KeyIndex].ActionValue = r.ActionValue;
-        }
-        RefreshMpMappedKeys();
-        Log($"[DB  ] loaded {rows.Count} actions for device={id} profile={profile}");
-
+        LoadMpActions(CurrentDeviceId());
         ReloadMacroLedForProfileSwitch();
         InitMpSettingsPanel(); // re-loads Keycap Appearance for this slot — user request 2026-07-25
     }

@@ -194,6 +194,7 @@ public partial class MainWindow
             playMacro:             PlayMacroByName,
             lighting:              this);
         Ev60KeyBindingPanel.SetActionHost(_ev60ActionHost);
+        Ev60KeyBindingPanel.KeysReloading += () => _ev60Engine?.ReleaseHeldKeys();
         Ev60KeyBindingPanel.SetMainBoardDisablePush(PushEv60DisabledKeysToDevice);
         Ev60KeyBindingPanel.SetMainKeyFactoryRestore(RestoreEv60MainKeyToFactory);
         Ev60KeyBindingPanel.SetNumpadDevicePush(
@@ -1861,8 +1862,8 @@ public partial class MainWindow
     /// leaking through).</summary>
     private void HandleEv60KeyFromHid(int scanCode, bool pressed)
     {
-        if (AppSettings.LogLevel == K2LogLevel.Verbose)
-            LogEverest60($"[KEY ] scanCode=0x{scanCode:X3} {(pressed ? "down" : "up")}");
+        // No per-key log here: these are ordinary typing keys and logs end up attached
+        // to public bug reports (issue #34).
         _ev60RawInputSeen = true;
 
         if (!Everest60KeyboardLayout.ScanCodeToLedIndex.TryGetValue(scanCode, out int ledIndex))

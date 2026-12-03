@@ -945,6 +945,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TabControl x:Name="TcDevices" Grid.Column="0"
                             SelectionChanged="TcDevices_SelectionChanged">
@@ -996,12 +997,36 @@
                     <TabItem x:Name="TabMacroPad" Tag="macropad" Header="{loc:Get tab_macropad}" Visibility="Collapsed"/>
                 </TabControl>
 
+                <!-- "+": adds a VirtualPad to a phone / tablet. Same square card as the Settings gear,
+                     immediately LEFT of Game profiles. Collapsed until a phone is connected AND
+                     Settings > K2 Camping Tent allows it (RefreshTentAddButton, MainWindow.Tent.cs). -->
+                <Button x:Name="BtnTentAddPad" Grid.Column="1" Visibility="Collapsed"
+                        Width="28" Height="62" Margin="0,0,4,0" VerticalAlignment="Center"
+                        Background="Transparent" Foreground="{StaticResource K2TextMutedBrush}"
+                        Cursor="Hand" Click="BtnTentAddPad_Click"
+                        ToolTip="{loc:Get tent_add_pad_tooltip}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bd" Background="{StaticResource K2SurfaceAltBrush}" CornerRadius="7">
+                                <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="{StaticResource K2HoverBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
                 <!-- Game profiles: same card as the Macro tab, immediately to its LEFT.
                      Starts Collapsed and is only shown when BOTH halves of the gate hold —
                      the Settings > Game profiles master switch is on AND at least one
                      DisplayPad is connected. RefreshGameTabVisibility
                      (MainWindow.GameProfiles.cs) is the only thing that sets this. -->
-                <Button x:Name="BtnGameTab" Grid.Column="1" Visibility="Collapsed"
+                <Button x:Name="BtnGameTab" Grid.Column="2" Visibility="Collapsed"
                         Height="62" MinWidth="140" Margin="0,0,4,0" Padding="12,10"
                         VerticalAlignment="Center"
                         Content="{loc:Get tab_game_profiles}"
@@ -1046,7 +1071,7 @@
                      K2SurfaceAltBrush tile, decorative bottom-right corner triangle,
                      bold+italic+uppercase title pinned top-left. Height/MinWidth/Padding
                      mirror the TabItem style so it lines up with the tab strip. -->
-                <Button x:Name="BtnMacroTab" Grid.Column="2"
+                <Button x:Name="BtnMacroTab" Grid.Column="3"
                         Height="62" MinWidth="140" Margin="0,0,4,0" Padding="12,10"
                         VerticalAlignment="Center"
                         Content="{loc:Get tab_macro}"
@@ -1100,7 +1125,7 @@
                      (TemplateBinding), same "contextual color" approach: whatever color
                      this button is themed with (muted gray, matching the profile gear)
                      drives the icon. -->
-                <Button x:Name="BtnSettingsTab" Grid.Column="3"
+                <Button x:Name="BtnSettingsTab" Grid.Column="4"
                         Width="62" Height="62" Margin="0,0,4,0"
                         VerticalAlignment="Center"
                         Background="Transparent" Foreground="{StaticResource K2TextMutedBrush}"
@@ -1136,13 +1161,35 @@
                      it overlays it; IsHitTestVisible=False so the gear still takes the
                      click. DynamicResource, not Static: the accent brush is re-set live
                      by Settings > Accent color. -->
-                <Ellipse x:Name="DotUpdateBadge" Grid.Column="3" Visibility="Collapsed"
+                <Ellipse x:Name="DotUpdateBadge" Grid.Column="4" Visibility="Collapsed"
                          Width="9" Height="9" Margin="0,-24,15,0"
                          HorizontalAlignment="Right" VerticalAlignment="Center"
                          IsHitTestVisible="False"
                          Fill="{DynamicResource K2AccentBrush}"
                          Stroke="{DynamicResource K2BgBrush}" StrokeThickness="1.5"/>
             </Grid>
+
+            <!-- SignalRGB notice: left side of the brightness-bar row. Shown while K2 yields the
+                 lighting to SignalRGB (SignalRgbGuard.LightingYielded), otherwise lighting changes
+                 silently do nothing — issue #34. Click opens Settings > SignalRGB.
+                 Refreshed by RefreshSignalRgbStatus (MainWindow.Settings.cs). -->
+            <Button x:Name="BtnSignalRgbBanner" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Margin="4,6,0,6" MaxWidth="560" Visibility="Collapsed" Cursor="Hand"
+                    Click="BtnSignalRgbBanner_Click" ToolTip="{loc:Get signalrgb_banner_tooltip}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#33F0B429" BorderBrush="#F0B429" BorderThickness="1"
+                                CornerRadius="4" Padding="8,4">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" Foreground="#F0B429"
+                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="{loc:Get signalrgb_banner}" Foreground="#F0B429"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
 
             <!-- Brightness bar: top-right, below the settings icon + divider.
                  One StackPanel per device type; only the active device's is
@@ -1325,7 +1372,7 @@
                                                                Stretch="Uniform" HorizontalAlignment="Right"
                                                                VerticalAlignment="Bottom"
                                                                Width="{Binding ImageWidth}" Height="{Binding ImageHeight}"
-                                                               Margin="0,0,-13,-13"
+                                                               Margin="{Binding ImageMargin}"
                                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <TextBlock x:Name="TxtCardName" Grid.Column="1"
                                                                    Text="{Binding Name, Converter={StaticResource UpperCaseConverter}}"
@@ -1574,17 +1621,6 @@
                                     </Viewbox>
                                 </Border>
 
-                                <!-- HW capture bar: feedback-only text for the media dock / crown "Capture
-                                 matrixId…" context-menu action (MainWindow.DockActions.cs) — no button
-                                 here anymore (the old standalone "Capture HW Key" trigger was removed;
-                                 the only way to start a capture now is that per-slot context-menu item).
-                                 Only relevant when a dock is physically attached, so it mirrors
-                                 GrdEvDock's visibility (see MainWindow.Layout.cs). -->
-                                <WrapPanel x:Name="PnlHwCaptureBar" Grid.Row="1" Orientation="Horizontal"
-                                       Margin="0,8,0,0" Visibility="Collapsed">
-                                    <TextBlock x:Name="LblCapturedKey" Text=""
-                                           VerticalAlignment="Center" Foreground="{DynamicResource K2AccentBrush}"/>
-                                </WrapPanel>
 
                                 <!-- Bottom settings panel: grows with the window (Row="*" above); MinHeight
                                  keeps its old fixed size as a floor so it doesn't collapse below the
@@ -3560,6 +3596,11 @@
                                              Style="{StaticResource SectionTabStyle}"
                                              Content="{loc:Get dp_pages}" GroupName="DpSections"
                                              Checked="DpSection_Changed"/>
+                                    <!-- Virtual pads only (UpdateDpTentSections): which phone / tablet carries it. -->
+                                    <RadioButton x:Name="RbDpSecDevice" Visibility="Collapsed"
+                                             Style="{StaticResource SectionTabStyle}"
+                                             Content="{loc:Get device}" GroupName="DpSections"
+                                             Checked="DpSection_Changed"/>
                                     <RadioButton x:Name="RbDpSecSettings"
                                              Style="{StaticResource SectionTabStyle}"
                                              Content="{loc:Get ev_settings}" GroupName="DpSections"
@@ -3668,6 +3709,16 @@
                                                 </StackPanel>
                                             </Grid>
                                         </Grid>
+
+                                        <!-- ── DEVICE (virtual pads): the phone / tablet this VirtualPad lives on.
+                                             Picking another one moves the pad there with everything in it.
+                                             The handler is attached in code (InitTent): see the XAML trap. ── -->
+                                        <ScrollViewer x:Name="PnlDpSecDevice" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                            <StackPanel>
+                                                <TextBlock Text="{loc:Get tent_device_pick}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                                <ComboBox x:Name="CbDpTentDevice" Width="260" HorizontalAlignment="Left"/>
+                                            </StackPanel>
+                                        </ScrollViewer>
 
                                         <!-- ── SETTINGS (positioning/rotation — DisplayPad's only device
                                          setting so far) ── (own ScrollViewer, same reasoning as
@@ -3959,6 +4010,22 @@
                                     <Button x:Name="BtnDpRestoreDefaults" Content="{loc:Get restore_defaults}"
                                         Style="{StaticResource K2SideActionButton}" Tag="&#xE777;"
                                         Click="BtnDpRestoreDefaults_Click"/>
+
+                                    <!-- Virtual device: clone a physical pad onto phones / tablets, or delete a
+                                         virtual one. Shown by UpdateDpTentSections (MainWindow.Tent.cs). -->
+                                    <StackPanel x:Name="PnlDpTentGroup" Visibility="Collapsed">
+                                        <Separator Style="{StaticResource K2SideSeparator}" Margin="0,4,0,10"/>
+                                        <TextBlock Text="{loc:Get tent_virtual_device}" Style="{StaticResource K2SideGroupHeader}"/>
+                                        <Button x:Name="BtnDpTentSend" Content="{loc:Get tent_send_to_device}"
+                                            Style="{StaticResource K2SideActionButton}" Tag="&#xE724;"
+                                            Click="BtnDpTentSend_Click"/>
+                                        <Button x:Name="BtnDpTentRemoveAll" Content="{loc:Get tent_remove_all}"
+                                            Style="{StaticResource K2SideActionButton}" Tag="&#xE74D;"
+                                            Click="BtnDpTentRemoveAll_Click"/>
+                                        <Button x:Name="BtnDpTentDelete" Content="{loc:Get tent_delete_device}"
+                                            Style="{StaticResource K2SideActionButton}" Tag="&#xE74D;"
+                                            Click="BtnDpTentDelete_Click"/>
+                                    </StackPanel>
 
                                     <StackPanel x:Name="PnlDpDebugGroup" Visibility="Collapsed">
                                         <Separator Style="{StaticResource K2SideSeparator}" Margin="0,4,0,10"/>
@@ -4631,6 +4698,37 @@
                                     </StackPanel>
                                     <TextBlock Text="{loc:Get settings_game_profiles_needs_dp}" Foreground="#777"
                                                FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <!-- K2 Camping Tent: phones as virtual DisplayPads (MainWindow.Tent.cs).
+                                 No IsChecked literal here: see the XAML trap in _PROJECT_MAP.md. -->
+                            <GroupBox x:Name="GbTent" Header="{loc:Get settings_tent_group}" Margin="0,0,0,20">
+                                <StackPanel Margin="8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox x:Name="CkTentEnabled" Content="{loc:Get settings_tent_enabled}"
+                                          Click="CkTentEnabled_Click" FontSize="14"/>
+                                        <Path Style="{StaticResource K2HintIcon}" ToolTip="{loc:Get settings_tent_enabled_hint}"/>
+                                    </StackPanel>
+                                    <!-- The app lives in its own repo: always point at its latest release. -->
+                                    <TextBlock FontSize="12" Margin="0,6,0,0">
+                                        <Hyperlink NavigateUri="https://github.com/FrankieDedo/K2-Camping-Tent/releases/latest"
+                                                   RequestNavigate="LnkTentGetApp_RequestNavigate">
+                                            <Run Text="{loc:Get settings_tent_get_app}"/>
+                                        </Hyperlink>
+                                    </TextBlock>
+                                    <CheckBox x:Name="CkTentShowDial" Content="{loc:Get settings_tent_show_dial}"
+                                      Click="CkTentShowDial_Click" FontSize="14" Margin="0,10,0,0"/>
+                                    <CheckBox x:Name="CkTentShowAddButton" Content="{loc:Get settings_tent_show_add}"
+                                      Click="CkTentShowAddButton_Click" FontSize="14" Margin="0,6,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button x:Name="BtnTentForget" Content="{loc:Get settings_tent_forget_btn}"
+                                                Padding="8,4" VerticalAlignment="Center" Click="BtnTentForget_Click"/>
+                                        <TextBlock x:Name="TxtTentStatus" Foreground="#777" FontSize="11"
+                                                   VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                    <!-- One row per connected phone: what it shows (RefreshTentPhones). -->
+                                    <StackPanel x:Name="SpTentPhones" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </GroupBox>
 

@@ -9,6 +9,8 @@
 // and this table converts the HID usage they carry into the VK code the rest of
 // the macro pipeline (playback via SendInput / SendKeys) expects.
 
+using System;
+
 namespace K2.App.Services;
 
 internal static class HidKeyboardUsage
@@ -16,6 +18,18 @@ internal static class HidKeyboardUsage
     /// <summary>Returns the Win32 VK code for a HID keyboard usage, or 0 if unmapped.</summary>
     public static int ToVirtualKey(int usage)
     {
+        // Layout-dependent keys (letters, digit row, punctuation): HID usages
+        // name PHYSICAL positions, not characters. A fixed US table records the
+        // wrong VK on any non-US layout (QWERTZ swaps Y/Z, the OEM keys carry
+        // ü/ö/ä/ß etc. — issue #35). Route them through the scan code and the
+        // active keyboard layout, exactly like Windows does for the hook path.
+        int sc = LayoutScanCode(usage);
+        if (sc != 0)
+        {
+            uint mapped = MapVirtualKeyEx((uint)sc, MAPVK_VSC_TO_VK, ActiveLayout());
+            if (mapped != 0) return (int)mapped;
+        }
+
         // Letters a..z  (0x04..0x1D) -> VK_A..VK_Z (0x41..0x5A)
         if (usage >= 0x04 && usage <= 0x1D) return 0x41 + (usage - 0x04);
 
@@ -85,4 +99,68 @@ internal static class HidKeyboardUsage
             _    => 0
         };
     }
+
+    // Set-1 scan codes for HID usages a..z (0x04..0x1D).
+    private static readonly byte[] LetterScan =
+    {
+        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
+        0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C
+    };
+
+    /// <summary>Set-1 scan code for the HID usages whose VK depends on the
+    /// keyboard layout, or 0 for layout-independent keys.</summary>
+    private static int LayoutScanCode(int usage)
+    {
+        if (usage >= 0x04 && usage <= 0x1D) return LetterScan[usage - 0x04];
+        if (usage >= 0x1E && usage <= 0x27) return 0x02 + (usage - 0x1E); // 1..9,0
+        return usage switch
+        {
+            0x2D => 0x0C, 0x2E => 0x0D, 0x2F => 0x1A, 0x30 => 0x1B,
+            0x31 => 0x2B, 0x32 => 0x2B, 0x33 => 0x27, 0x34 => 0x28,
+            0x35 => 0x29, 0x36 => 0x33, 0x37 => 0x34, 0x38 => 0x35,
+            0x64 => 0x56, // ISO key next to Left Shift
+            _    => 0
+        };
+    }
+
+    /// <summary>Keyboard layout of the foreground window's thread (the one the
+    /// user is typing into), falling back to this thread's layout.</summary>
+    internal static IntPtr ActiveLayout()
+    {
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            uint tid = GetWindowThreadProcessId(fg, out _);
+            if (tid != 0)
+            {
+                IntPtr hkl = GetKeyboardLayout(tid);
+                if (hkl != IntPtr.Zero) return hkl;
+            }
+        }
+        return GetKeyboardLayout(0);
+    }
+
+    /// <summary>The character a VK produces (unshifted) on the active layout,
+    /// e.g. VK_OEM_1 -> 'Ü' on German, ';' on US. Null when it has none.</summary>
+    internal static string? VirtualKeyToChar(int vk)
+    {
+        uint ch = MapVirtualKeyEx((uint)vk, MAPVK_VK_TO_CHAR, ActiveLayout()) & 0x7FFFFFFF; // bit 31 = dead key
+        if (ch == 0 || char.IsControl((char)ch) || char.IsWhiteSpace((char)ch)) return null;
+        return char.ToUpperInvariant((char)ch).ToString();
+    }
+
+    private const uint MAPVK_VSC_TO_VK  = 1;
+    private const uint MAPVK_VK_TO_CHAR = 2;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyEx(uint uCode, uint uMapType, IntPtr dwhkl);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint idThread);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }

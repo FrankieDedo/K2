@@ -55,6 +55,18 @@ public static class HotkeySender
         return true;
     }
 
+    /// <summary>One typematic repeat of a combination <see cref="TryHoldDown"/> is holding: the
+    /// last non-modifier key goes down again, which is what a physical keyboard does while a key
+    /// is held. Injected key-downs are never auto-repeated by Windows (the repeat comes from the
+    /// keyboard driver, for hardware keys only), so the holder has to call this on a timer.
+    /// Returns false for a modifier-only combination — nothing to repeat.</summary>
+    public static bool TryRepeat(string? hotkey)
+    {
+        if (!TryParse(hotkey, out _, out var keys, out _) || keys.Count == 0) return false;
+        Send(keys[^1], down: true);
+        return true;
+    }
+
     /// <summary>Releases what <see cref="TryHoldDown"/> pressed — the key first, then the modifiers
     /// in reverse order.</summary>
     public static bool TryHoldUp(string? hotkey, out string error)

@@ -43,7 +43,7 @@ public static class ActionTypeHelper
     /// "dp_folder".</summary>
     public static readonly string[] PageOnlyActionTypes =
         { "dp_folder", "dp_back", "dp_wheel", "dp_emojibrowser", "dp_clock", "dp_sysmon", "dp_speedtest",
-          "dp_edstatus", "dp_zcstatus", KspTelemachus.ActionType, ModLinkGames.ActionType, ModLinkGames.StudioActionType, "dp_screen", CustomActionType.Tag };
+          "dp_edstatus", "dp_zcstatus", KspTelemachus.ActionType, ModLinkGames.ActionType, "dp_screen", CustomActionType.Tag };
 
     /// <summary>
     /// True for a "macro" (Play Macro) action with no playable macro assigned — either no
@@ -808,6 +808,15 @@ public static class ActionTypeHelper
             // keystroke does: the key list is where the user checks what a key will DO.
             string keys = CustomActionType.KeysOf(value);
             return keys.Length > 0 ? $"{label} \u00b7 {keys}" : label;
+        }
+
+        // A Studio Pro key names the concrete control it presses (the picker only lists families),
+        // plus how many encoder steps it sends.
+        if (actionType == ModLinkGames.StudioActionType && ModLinkGames.Find(value) is { } studio)
+        {
+            int steps = ModLinkGames.StudioParse(value)?.Steps ?? 1;
+            string name = Loc.Get(studio.Item.LocKey);
+            return steps > 1 ? $"{name} \u00d7{steps}" : name;
         }
 
         // A screen probe names itself: the label captured when the probe was picked.

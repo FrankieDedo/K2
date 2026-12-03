@@ -30,8 +30,40 @@ public sealed class TriggerPayload
 
     public enum HoldMode { None, Long, Repeat }
 
-    /// <summary>Modifier names in the order they are tested — the first one held wins.</summary>
+    /// <summary>Modifier names in the order they are tested — the first one held wins. Without
+    /// <see cref="RightSeparate"/> they mean "either side".</summary>
     public static readonly string[] Modifiers = { "ctrl", "shift", "alt", "win" };
+
+    /// <summary>The right-hand modifiers, used only by a key with <see cref="RightSeparate"/>
+    /// (then the names above mean the LEFT key). "ralt" is AltGr.</summary>
+    public static readonly string[] RightModifiers = { "rctrl", "rshift", "ralt", "rwin" };
+
+    /// <summary>Left/plain then right, in test order.</summary>
+    public static readonly string[] AllModifiers = { "ctrl", "shift", "alt", "win", "rctrl", "rshift", "ralt", "rwin" };
+
+    public static bool IsRight(string modifier) => Array.IndexOf(RightModifiers, modifier) >= 0;
+
+    /// <summary>"rctrl" → "ctrl"; a left/plain name is returned as is.</summary>
+    public static string LeftOf(string modifier) => IsRight(modifier) ? modifier[1..] : modifier;
+
+    /// <summary>Which modifier entry of a key applies, given the physically held modifiers (in
+    /// <see cref="AllModifiers"/> order, see ButtonActionEngine.HeldModifiers). Without
+    /// <paramref name="rightSeparate"/> a right key counts as its left twin, and the priority is
+    /// the one of <see cref="Modifiers"/> whichever side is held (right Shift + left Alt = Shift,
+    /// not Alt). Null = none.</summary>
+    public static string? PickModifier(IEnumerable<string> held, bool rightSeparate, Func<string, bool> has)
+    {
+        if (rightSeparate)
+        {
+            foreach (var m in held)
+                if (has(m)) return m;
+            return null;
+        }
+        var set = new HashSet<string>(held);
+        foreach (var m in Modifiers)
+            if ((set.Contains(m) || set.Contains("r" + m)) && has(m)) return m;
+        return null;
+    }
 
     [JsonPropertyName("t")] public string Type { get; set; } = "none";
     [JsonPropertyName("v")] public string Value { get; set; } = "";
@@ -45,6 +77,9 @@ public sealed class TriggerPayload
     [JsonPropertyName("repeatMs")] public int RepeatMs { get; set; } = 100;
 
     [JsonPropertyName("mods")] public List<TriggerModAction> Mods { get; set; } = new();
+    /// <summary>The right-hand modifiers have their own actions ("rctrl"…); off = they act like
+    /// the left ones.</summary>
+    [JsonPropertyName("rsep")] public bool RightSeparate { get; set; }
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -98,7 +133,7 @@ public sealed class TriggerPayload
     /// DisplayPad before the engine ever sees them) and live tiles.</summary>
     public static bool CanWrap(string? baseType) =>
         !string.IsNullOrEmpty(baseType) && baseType != Tag
-        && baseType is not ("none" or "disable" or "dp_wheel" or "dp_custom")
+        && baseType is not ("none" or "disable" or "dp_wheel" or "dp_custom" or ModLinkGames.StudioActionType)
         && Array.IndexOf(ActionTypeHelper.PageOnlyActionTypes, baseType) < 0;
 }
 

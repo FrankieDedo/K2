@@ -28,6 +28,7 @@ public partial class ButtonActionDialog : Window
     {
         InitializeComponent();
         _host = host;
+        _studioBackAllowed = host?.SupportsPages == true;
         // A long-press / modifier key: the panels below edit its BASE action, the extras live in
         // _trigger and are re-wrapped on save (ButtonActionDialog.Triggers.cs).
         _allowTriggers = allowTriggers;

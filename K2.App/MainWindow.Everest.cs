@@ -108,6 +108,7 @@ public partial class MainWindow
 
         _everest.KeyEvent += OnEverestKey;
         _everest.NumpadButtonEvent += OnEverestNumpadButton;
+        _everest.CrownTurnEvent += (_, cw) => Dispatcher.BeginInvoke(() => RunCrownAction(cw));
         _everest.Reconnected += (_, _) => Dispatcher.BeginInvoke(new Action(EvOnReconnected));
 
         _evActionHost = new EverestActionHost(
@@ -1409,8 +1410,40 @@ public partial class MainWindow
             _everest.FlushSaveFlash();
             _everest.EnsureApMode(force: true);
             PushDialClock("ap-on");
+            EvScheduleNdkBindingResync();
         };
         _evStartupResendTimer.Start();
+    }
+
+    private DispatcherTimer? _evNdkBindResyncTimer;
+
+    /// <summary>Issue #36: the firmware's display-key "custom mode" binding is volatile
+    /// (reset by a firmware restart / USB re-enumeration / Base Camp), but the sync only ran
+    /// on profile switch or edit — so after a K2 restart or reconnect the keyboard's factory
+    /// action fired alongside K2's. Re-writes every bound key once, a few seconds after the
+    /// startup sequence (its writes keep the MCU busy; see _evStartupSequence).</summary>
+    private void EvScheduleNdkBindingResync()
+    {
+        _ndkBindWrittenThisSession.Clear();   // force a fresh write regardless of the DB marker
+        EvDeferNdkBindingSync();
+    }
+
+    /// <summary>Runs the display-key binding sync in a few seconds, as soon as the keyboard is out
+    /// of a transfer and of its post-upload busy window — checked by polling, so the user is never
+    /// kept behind the busy overlay for that wait.</summary>
+    private void EvDeferNdkBindingSync()
+    {
+        _evNdkBindResyncTimer?.Stop();
+        _evNdkBindResyncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _evNdkBindResyncTimer.Tick += (_, _) =>
+        {
+            if (!_everest.IsOpen) { _evNdkBindResyncTimer!.Stop(); return; }
+            if (_ndkUploadBusy || !EvNdkFlashCalm()) return;   // next tick tries again
+            _evNdkBindResyncTimer!.Stop();
+            LogEverest("[NDK] deferred display-key binding sync");
+            EvSyncNdkBindingsToFw();
+        };
+        _evNdkBindResyncTimer.Start();
     }
 
     /// <summary>The keyboard came back from a USB re-enumeration (hub reset, suspend,
@@ -1421,6 +1454,7 @@ public partial class MainWindow
     {
         if (!_everest.IsOpen) return;
         LogEverest("[RECONNECT] keyboard back after USB re-enumeration — re-applying profile");
+        _evEngine?.ReleaseAllHeld();        // up edges during the gap were lost
         _evStartupSequence = true;
         _evStartupEffectOnDevice = false;   // the firmware may have restarted: always re-send
         _everest.SwitchProfile(EvCurrentProfile());
@@ -1429,7 +1463,7 @@ public partial class MainWindow
         _everest.APEnable(false);           // same as EvAutoOpen's apply branch
         ApplyCurrentEffect(startupApply: true);
         ApplyEverestSettingsToDevice();
-        EvScheduleStartupEffectResend();
+        EvScheduleStartupEffectResend();   // also re-syncs the display-key bindings (#36)
     }
 
     private void BtnEvRename_Click(object sender, RoutedEventArgs e)
@@ -1465,11 +1499,13 @@ public partial class MainWindow
             PushDialClock("driver-open");   // same reason as in EvAutoOpen
             StartLedPreview();
             EvUploadNdkImages(); // resync current profile's NDK pictures in case this is a different/reset device
+            EvScheduleNdkBindingResync();   // same for their action bindings
         }
     }
 
     private void BtnEvClose_Click(object sender, RoutedEventArgs e)
     {
+        _evEngine?.ReleaseAllHeld();
         _everest.Close();
         LblStatus.Text = Loc.Get("ev_driver_closed");
         LogEverest("CloseUSBDriver");
@@ -2293,6 +2329,13 @@ public partial class MainWindow
         return done.Count == toReset.Count;
     }
 
+    /// <summary>True outside the ~15s busy window after a picture upload.</summary>
+    private bool EvNdkFlashCalm()
+    {
+        long last = System.Threading.Interlocked.Read(ref _evNdkFlashWriteTicks);
+        return last == 0 || DateTime.UtcNow - new DateTime(last, DateTimeKind.Utc) >= TimeSpan.FromSeconds(15);
+    }
+
     /// <summary>Blocks until the firmware's post-picture-upload busy window (~15s from the
     /// last successful flash write, see <see cref="_evNdkFlashWriteTicks"/>) has elapsed —
     /// commands sent inside it get acked but silently dropped. Call from a RunHwBusy
@@ -2319,11 +2362,14 @@ public partial class MainWindow
     /// </summary>
     private void EvSyncNdkBindingsToFw() => EvSyncNdkBindingsToFw(EvCurrentProfile());
 
+    /// <summary>(profile, key) pairs whose firmware binding was written in this K2 session.</summary>
+    private readonly System.Collections.Generic.HashSet<(int, int)> _ndkBindWrittenThisSession = new();
+
     /// <summary>Same as <see cref="EvSyncNdkBindingsToFw()"/> for an explicit profile slot.
     /// Unlike the picture upload/reset, the binding write (<c>17 ...</c>) is NOT
     /// profile-addressed — it always lands on the ACTIVE firmware profile — so the caller
     /// MUST have switched the device to <paramref name="profile"/> first.</summary>
-    private void EvSyncNdkBindingsToFw(int profile)
+    private void EvSyncNdkBindingsToFw(int profile, string? busyMessage = null)
     {
         if (!_everest.IsOpen) return;
 
@@ -2334,7 +2380,13 @@ public partial class MainWindow
             if (string.IsNullOrEmpty(at)) continue;
             var av = _evStore.GetSetting($"ndk.{profile}.{i}.actionValue") ?? "";
             string marker = at + "|" + av;
-            if (_evStore.GetSetting($"ndk.{profile}.{i}.fwBind") == marker) continue;
+            // Skip only if the marker matches AND this K2 session already wrote it: the
+            // marker lives in K2's DB, but Base Camp (or a factory reset) can wipe the
+            // firmware binding while K2 is closed, leaving a stale marker that would
+            // suppress the write and bring back the keyboard's default action
+            // (double effect). So every key is re-written once per session.
+            if (_ndkBindWrittenThisSession.Contains((profile, i))
+                && _evStore.GetSetting($"ndk.{profile}.{i}.fwBind") == marker) continue;
             toWrite.Add((i, at, av, marker));
         }
         if (toWrite.Count == 0) return;
@@ -2344,7 +2396,7 @@ public partial class MainWindow
         System.Collections.Generic.List<(int Key, string Marker)> done;
         try
         {
-            done = RunHwBusy(Loc.Get("hw_busy_writing_key_bindings"), () =>
+            done = RunHwBusy(busyMessage ?? Loc.Get("hw_busy_writing_key_bindings"), () =>
             {
                 _everest.FlushSaveFlash();    // see EvResetEmptyNdkSlots
                 EvSleepUntilNdkFlashCalm();   // small writes are dropped in the busy window too
@@ -2362,7 +2414,10 @@ public partial class MainWindow
             UpdateKeyboardLayout();
         }
         foreach (var (k, marker) in done)
+        {
             _evStore.SetSetting($"ndk.{profile}.{k}.fwBind", marker);
+            _ndkBindWrittenThisSession.Add((profile, k));
+        }
         if (done.Count > 0)
             LogEverest($"[NDK] profile {profile}: {done.Count} display-key binding(s) written to firmware");
     }
@@ -2605,6 +2660,10 @@ public partial class MainWindow
             .Where(k => k.NdkIndex is null && k.HasAction)
             .Select(k => k.KeyMatrix)
             .ToHashSet();
+        // The crown's two directions, when K2 runs something on them: silencing them in
+        // firmware also wipes what Base Camp left there (a program launch, Calculator), which
+        // the keyboard would otherwise keep running on its own.
+        wanted.UnionWith(CrownFirmwareKeys());
 
         foreach (int matrixId in _evFirmwareDisabledKeys.Except(wanted).ToList())
         {
@@ -2646,11 +2705,11 @@ public partial class MainWindow
 
         int rawMatrix = e.KeyMatrix;
 
-        // Per-key-press log: noisy in normal use, so it only fires at LogLevel.Verbose
-        // (see General Settings tab / AppSettings.LogLevel).
-        if (AppSettings.LogLevel == K2LogLevel.Verbose)
-            LogEverest($"[KEY ] {(e.FromNativeKeyReport ? "hidUsage" : "wMatrix")}=0x{rawMatrix:X2} " +
-                       $"{(e.Pressed ? "down" : "up")}");
+        // Per-key-press log, Verbose only. Never for ordinary typing keys (native
+        // reports): logs get attached to public bug reports and would leak what the
+        // user typed (issue #34).
+        if (AppSettings.LogLevel == K2LogLevel.Verbose && !e.FromNativeKeyReport)
+            LogEverest($"[KEY ] wMatrix=0x{rawMatrix:X2} {(e.Pressed ? "down" : "up")}");
 
         // Feed real keystrokes into an in-progress macro recording — or into an
         // armed single-row key re-record. While K2 is the foreground window the
@@ -2682,13 +2741,11 @@ public partial class MainWindow
 
         // ---- HW capture / assigned dock/display/dial actions ----
         // Skipped for native key reports: those slots are stored in wMatrix space, which
-        // overlaps the HID usage range numerically, so feeding usages here would capture
-        // or fire the wrong slot. Dock and display keys don't come through the NKRO
+        // overlaps the HID usage range numerically, so feeding usages here would fire
+        // the wrong slot. Dock and display keys don't come through the NKRO
         // bitmap anyway — they have their own vendor bits (Pad.DecodeNumpadButtons).
         if (!e.FromNativeKeyReport)
         {
-            if (e.Pressed && TryHwCapture(rawMatrix))
-                return;
             if (e.Pressed && TryExecuteHwAction(rawMatrix))
                 return;
         }
@@ -2766,6 +2823,7 @@ public partial class MainWindow
     /// false skips pushing the RGB effect to the device (see <see cref="EvActivateProfileSlot"/>).</param>
     private void ReloadEverestProfile(bool applyRgb = true)
     {
+        _evEngine?.ReleaseHeldKeys();   // the key list is rebuilt: pending up edges won't match
         _evKeys.Clear();
         _evByMatrix.Clear();
         int profile = EvCurrentProfile();

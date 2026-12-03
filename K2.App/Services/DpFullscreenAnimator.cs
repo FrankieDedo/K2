@@ -259,6 +259,9 @@ internal static class DpFullscreenAnimator
                                  string sourcePath, int userRotation, int deviceRotation,
                                  CancellationToken token)
     {
+        // A phone (K2 Camping Tent) plays an animated file itself, across its whole panel.
+        if (client is Tent.TentDisplayPadClient tent && tent.PlayOnPhone(deviceId, -1, sourcePath, token)) return;
+
         if (client.SupportsRawPanel)
         {
             List<(byte[] Panel, int DelayMs)>? panelFrames = null;

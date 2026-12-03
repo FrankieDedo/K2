@@ -198,6 +198,7 @@ public partial class MainWindow
         {
             nameof(RbDpSecKeyBinding) => PnlDpSecKeyBinding,
             nameof(RbDpSecSettings)   => PnlDpSecSettings,
+            nameof(RbDpSecDevice)     => PnlDpSecDevice,
             nameof(RbDpSecPages)      => PnlDpSecPages,
             _                         => null
         };

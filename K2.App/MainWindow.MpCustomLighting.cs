@@ -519,7 +519,7 @@ public partial class MainWindow
     private bool ApplyMpCustomLighting(int id, int brightness)
     {
         uint uid = (uint)id;
-        _macroPad.EnsureSlotInitialized(uid);
+        _macroPad.EnsureSlotInitialized(uid, lighting: true);
 
         bool ok = _macroPad.SwitchToCustomizeEffect(uid, brightness);
 

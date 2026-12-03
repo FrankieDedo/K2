@@ -5,7 +5,7 @@
 // Set TOKEN below to the same value as BugReportService.Token.
 // Mail goes to the account that owns the script (consumer Gmail quota: ~100 mails/day).
 
-const TOKEN = 'k2-bugreport-change-me';
+const TOKEN = 'f53baeed75251351c0f418ae380253ed';
 const MAX_BASE64 = 22 * 1024 * 1024; // keep under Gmail's 25 MB attachment limit
 
 function doPost(e) {
@@ -21,6 +21,7 @@ function doPost(e) {
       '\n\n' + String(d.description || '').slice(0, 20000);
     MailApp.sendEmail({
       to: to,
+      name: 'K2 Bug Report',
       subject: '[K2 bug report] ' + d.version + ' — ' + String(d.description || '').slice(0, 60).replace(/\s+/g, ' '),
       body: body,
       attachments: [blob],

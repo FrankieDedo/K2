@@ -94,25 +94,50 @@ internal static class MacroPadSdkNative
 
     // ---- Exported functions (__cdecl) --------------------------------------
 
+    /// <summary>Serializes every SDK call: the init retries of <see cref="MacroPadService"/> run on
+    /// a pool thread while effects and the LED poll run on the UI thread, and overlapping calls
+    /// into the vendor DLL are not safe (native crashes seen on its Everest sibling).</summary>
+    internal static readonly object IoLock = new();
+
     /// <summary>Native SDK DLL version.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern int GetDLLVersion();
+    public static int GetDLLVersion()
+    {
+        lock (IoLock) return NativeGetDLLVersion();
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetDLLVersion")]
+    private static extern int NativeGetDLLVersion();
 
     /// <summary>
     /// Opens the USB driver. <paramref name="handle"/> is the HWND of the window
     /// that will receive the <see cref="WM_DEVICE_PLUG"/> /
     /// <see cref="WM_FW_PROGRESS"/> messages.
     /// </summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool OpenUSBDriver(IntPtr handle);
+    public static bool OpenUSBDriver(IntPtr handle)
+    {
+        lock (IoLock) return NativeOpenUSBDriver(handle);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "OpenUSBDriver")]
+    private static extern bool NativeOpenUSBDriver(IntPtr handle);
 
     /// <summary>Closes the USB driver.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern void CloseUSBDriver();
+    public static void CloseUSBDriver()
+    {
+        lock (IoLock) NativeCloseUSBDriver();
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "CloseUSBDriver")]
+    private static extern void NativeCloseUSBDriver();
 
     /// <summary>Number of devices currently known to the SDK.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool GetDevCount(ref int iDevCount);
+    public static bool GetDevCount(ref int iDevCount)
+    {
+        lock (IoLock) return NativeGetDevCount(ref iDevCount);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetDevCount")]
+    private static extern bool NativeGetDevCount(ref int iDevCount);
 
     /// <summary>
     /// True if a device is connected in slot <paramref name="ID"/>.
@@ -120,44 +145,84 @@ internal static class MacroPadSdkNative
     /// family, returns a 1-byte C++ <c>bool</c> (verified against
     /// the original DisplayPad worker code).
     /// </summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool IsDevicePlug(uint ID)
+    {
+        lock (IoLock) return NativeIsDevicePlug(ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "IsDevicePlug")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool IsDevicePlug(uint ID);
+    private static extern bool NativeIsDevicePlug(uint ID);
 
     /// <summary>Firmware application version of the device.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern ushort GetDevAppVer(uint ID);
+    public static ushort GetDevAppVer(uint ID)
+    {
+        lock (IoLock) return NativeGetDevAppVer(ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetDevAppVer")]
+    private static extern ushort NativeGetDevAppVer(uint ID);
 
     /// <summary>Reads VID/PID and versions of the device in the given slot.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool GetDeviceInfo(ref DevInfo devInfo, uint ID);
+    public static bool GetDeviceInfo(ref DevInfo devInfo, uint ID)
+    {
+        lock (IoLock) return NativeGetDeviceInfo(ref devInfo, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetDeviceInfo")]
+    private static extern bool NativeGetDeviceInfo(ref DevInfo devInfo, uint ID);
 
     /// <summary>Reads the firmware state (current profile, effect indices).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool GetFWInfo(ref FWInfo fwInfo, uint ID);
+    public static bool GetFWInfo(ref FWInfo fwInfo, uint ID)
+    {
+        lock (IoLock) return NativeGetFWInfo(ref fwInfo, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetFWInfo")]
+    private static extern bool NativeGetFWInfo(ref FWInfo fwInfo, uint ID);
 
     /// <summary>
     /// Reads the firmware layout (HID <c>11 12</c>).
     /// Required to enable color streaming (GetColorData).
     /// </summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool GetFWLayout(ref int layout, uint ID)
+    {
+        lock (IoLock) return NativeGetFWLayout(ref layout, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetFWLayout")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool GetFWLayout(ref int layout, uint ID);
+    private static extern bool NativeGetFWLayout(ref int layout, uint ID);
 
     /// <summary>True if the device is updating its firmware.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool IsUpdating(uint ID);
+    public static bool IsUpdating(uint ID)
+    {
+        lock (IoLock) return NativeIsUpdating(ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "IsUpdating")]
+    private static extern bool NativeIsUpdating(uint ID);
 
     /// <summary>
     /// Enables/disables software control (AP mode) of the device.
     /// With AP enabled, the host manages effects and keys in real time.
     /// </summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool APEnable(bool bEnable, uint ID);
+    public static bool APEnable(bool bEnable, uint ID)
+    {
+        lock (IoLock) return NativeAPEnable(bEnable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "APEnable")]
+    private static extern bool NativeAPEnable(bool bEnable, uint ID);
 
     /// <summary>Resets the device.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
-    public static extern bool ResetDevice(uint ID);
+    public static bool ResetDevice(uint ID)
+    {
+        lock (IoLock) return NativeResetDevice(ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "ResetDevice")]
+    private static extern bool NativeResetDevice(uint ID);
 
     /// <summary>
     /// Registers the global callback for key events. A delegate kept
@@ -468,60 +533,110 @@ internal static class MacroPadSdkNative
     /// <para>Note: SwitchProfile has 3 parameters on MacroPad (not 2 like Everest), because
     /// MacroPad supports multiple devices — the last uint ID identifies the device slot.</para>
     /// </summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SwitchProfile(int profile, int reserved, uint ID)
+    {
+        lock (IoLock) return NativeSwitchProfile(profile, reserved, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SwitchProfile")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SwitchProfile(int profile, int reserved, uint ID);
+    private static extern bool NativeSwitchProfile(int profile, int reserved, uint ID);
 
     /// <summary>Applies a lighting preset to the given device slot.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool ChangeEffect(EffData data, uint ID)
+    {
+        lock (IoLock) return NativeChangeEffect(data, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "ChangeEffect")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool ChangeEffect(EffData data, uint ID);
+    private static extern bool NativeChangeEffect(EffData data, uint ID);
 
     /// <summary>Applies a "block" effect (Wave/Tornado) to the given device slot.
     /// See <see cref="BlockData"/> — ChangeEffect rejects these two indices.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool ChangeBlockEffect(BlockData data, uint ID)
+    {
+        lock (IoLock) return NativeChangeBlockEffect(data, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "ChangeBlockEffect")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool ChangeBlockEffect(BlockData data, uint ID);
+    private static extern bool NativeChangeBlockEffect(BlockData data, uint ID);
 
     /// <summary>Resets the current effects to the firmware default.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool ResetEffects(uint ID)
+    {
+        lock (IoLock) return NativeResetEffects(ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "ResetEffects")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool ResetEffects(uint ID);
+    private static extern bool NativeResetEffects(uint ID);
 
     /// <summary>Syncs the effect of the given profile (signature <c>(bool,int,uint)</c>).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SetSyncEffect(bool enable, int profile, uint ID)
+    {
+        lock (IoLock) return NativeSetSyncEffect(enable, profile, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SetSyncEffect")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SetSyncEffect(
+    private static extern bool NativeSetSyncEffect(
         [MarshalAs(UnmanagedType.I1)] bool enable, int profile, uint ID);
 
     /// <summary>Enables effect synchronization across all profiles.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SetSyncAcrossProfiles(bool enable, uint ID)
+    {
+        lock (IoLock) return NativeSetSyncAcrossProfiles(enable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SetSyncAcrossProfiles")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SetSyncAcrossProfiles(
+    private static extern bool NativeSetSyncAcrossProfiles(
         [MarshalAs(UnmanagedType.I1)] bool enable, uint ID);
 
     /// <summary>Reads whether cross-profile synchronization is enabled.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool GetSyncAcrossProfiles(ref bool enable, uint ID)
+    {
+        lock (IoLock) return NativeGetSyncAcrossProfiles(ref enable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetSyncAcrossProfiles")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool GetSyncAcrossProfiles(
+    private static extern bool NativeGetSyncAcrossProfiles(
         [MarshalAs(UnmanagedType.I1)] ref bool enable, uint ID);
 
     /// <summary>Sets the global "main" brightness (backlight on/off).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SetMainBrightness(bool enable, uint ID)
+    {
+        lock (IoLock) return NativeSetMainBrightness(enable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SetMainBrightness")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SetMainBrightness(
+    private static extern bool NativeSetMainBrightness(
         [MarshalAs(UnmanagedType.I1)] bool enable, uint ID);
 
     /// <summary>Keeps key functionality during AP mode (true = keys keep typing).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool EnableKeyFunc(bool enable, uint ID)
+    {
+        lock (IoLock) return NativeEnableKeyFunc(enable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "EnableKeyFunc")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool EnableKeyFunc(
+    private static extern bool NativeEnableKeyFunc(
         [MarshalAs(UnmanagedType.I1)] bool enable, uint ID);
 
     /// <summary>Saves the current state to flash. Profile 1..5 or 6 = ALL_PROFILE.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SaveFlash(int profile, uint ID)
+    {
+        lock (IoLock) return NativeSaveFlash(profile, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SaveFlash")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SaveFlash(int profile, uint ID);
+    private static extern bool NativeSaveFlash(int profile, uint ID);
 
     // =====================================================================
     // Live LED color read (for real-time preview)
@@ -539,9 +654,14 @@ internal static class MacroPadSdkNative
     }
 
     /// <summary>Reads the current MacroPad LED colors.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool GetColorData(ref MACROPAD_COLOR colorData, uint ID)
+    {
+        lock (IoLock) return NativeGetColorData(ref colorData, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetColorData")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool GetColorData(ref MACROPAD_COLOR colorData, uint ID);
+    private static extern bool NativeGetColorData(ref MACROPAD_COLOR colorData, uint ID);
 
     // =======================================================================
     // Custom (per-key) lighting — SwitchToCustomizeEffect/ChangeCustomizeStatic/
@@ -607,27 +727,52 @@ internal static class MacroPadSdkNative
     }
 
     /// <summary>Enters/refreshes Custom (per-key) mode at the given brightness (0-100).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SwitchToCustomizeEffect(int byBrightness, uint ID)
+    {
+        lock (IoLock) return NativeSwitchToCustomizeEffect(byBrightness, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SwitchToCustomizeEffect")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SwitchToCustomizeEffect(int byBrightness, uint ID);
+    private static extern bool NativeSwitchToCustomizeEffect(int byBrightness, uint ID);
 
     /// <summary>Writes the per-key flat color table (Custom mode).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool ChangeCustomizeStatic(CustomStatic data, uint ID)
+    {
+        lock (IoLock) return NativeChangeCustomizeStatic(data, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "ChangeCustomizeStatic")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool ChangeCustomizeStatic(CustomStatic data, uint ID);
+    private static extern bool NativeChangeCustomizeStatic(CustomStatic data, uint ID);
 
     /// <summary>Reads back the per-key flat color table for the given profile.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool GetEffCustomizeStatic(int profile, ref CustomStatic data, uint ID)
+    {
+        lock (IoLock) return NativeGetEffCustomizeStatic(profile, ref data, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetEffCustomizeStatic")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool GetEffCustomizeStatic(int profile, ref CustomStatic data, uint ID);
+    private static extern bool NativeGetEffCustomizeStatic(int profile, ref CustomStatic data, uint ID);
 
     /// <summary>Writes the per-key EffectIndex assignment table (Custom mode).</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool SetCustomizeTable(CustomTable dataTable, uint ID)
+    {
+        lock (IoLock) return NativeSetCustomizeTable(dataTable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "SetCustomizeTable")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool SetCustomizeTable(CustomTable dataTable, uint ID);
+    private static extern bool NativeSetCustomizeTable(CustomTable dataTable, uint ID);
 
     /// <summary>Reads back the per-key EffectIndex assignment table for the given profile.</summary>
-    [DllImport(Dll, CallingConvention = Cdecl)]
+    public static bool GetCustomizeTable(int profile, ref CustomTable dataTable, uint ID)
+    {
+        lock (IoLock) return NativeGetCustomizeTable(profile, ref dataTable, ID);
+    }
+
+    [DllImport(Dll, CallingConvention = Cdecl, EntryPoint = "GetCustomizeTable")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool GetCustomizeTable(int profile, ref CustomTable dataTable, uint ID);
+    private static extern bool NativeGetCustomizeTable(int profile, ref CustomTable dataTable, uint ID);
 }

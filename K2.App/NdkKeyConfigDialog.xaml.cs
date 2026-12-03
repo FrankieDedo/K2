@@ -166,14 +166,8 @@ public partial class NdkKeyConfigDialog : Window
 
     private void BtnLoadImage_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog
-        {
-            Title  = $"Choose image for Display Key {_keyIndex + 1}  ({IconSize}×{IconSize} px)",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
-        };
-        if (dlg.ShowDialog(this) != true) return;
-
-        _pendingPath = dlg.FileName;
+        if (K2.Core.ImageImport.Pick(this, $"Choose image for Display Key {_keyIndex + 1}  ({IconSize}×{IconSize} px)") is not string picked) return;
+        _pendingPath = picked;
         _spec.Text = null;          // freshly loaded image has no caption of its own yet
         _spec.DefaultIcon = false;
         ChkDefaultIcon.IsChecked = false;

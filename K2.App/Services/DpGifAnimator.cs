@@ -271,6 +271,9 @@ internal static class DpGifAnimator
                                  int deviceId, int btn, string gifPath, int rotation,
                                  CancellationToken token)
     {
+        // A phone (K2 Camping Tent) plays the file itself: nothing to decode or stream here.
+        if (client is Tent.TentDisplayPadClient tent && tent.PlayOnPhone(deviceId, btn, gifPath, token)) return;
+
         List<Frame>? frames;
         try
         {
