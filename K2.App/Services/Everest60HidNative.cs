@@ -65,7 +65,7 @@ internal static class Everest60HidNative
             {
                 var devInfo = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 string? path = GetInterfacePath(devs, ref ifData, ref devInfo);
-                if (path is null) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, VID)) continue;
 
                 using var h = OpenHandle(path, throwOnFail: false, queryOnly: true);
                 if (h is null || h.IsInvalid) continue;

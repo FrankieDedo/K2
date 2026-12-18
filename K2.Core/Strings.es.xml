@@ -415,6 +415,8 @@ Me gusta y Anadir/Quitar de la lista NO estan disponibles: Spotify bloquea los e
   <string name="settings_debug_update_hint">Depuración: la comprobación de actualizaciones lee este K2-X.Y.Z.zip (de build-installer.bat) como si fuera la última versión. El botón de actualizar ejecuta con él la autoactualización normal.</string>
   <string name="update_notify_title">Actualización de K2 disponible</string>
   <string name="update_notify_body">La versión {0} está disponible. Haz clic aquí para abrir los ajustes e instalarla.</string>
+  <string name="googlehome_expired_title">Google Home desconectado</string>
+  <string name="googlehome_expired_body">Tu sesión de Google ha caducado y las teclas de Google Home no funcionarán. Haz clic aquí para volver a iniciar sesión.</string>
   <!-- Restaurar valores predeterminados -->
   <string name="settings_danger_zone">Zona de peligro</string>
   <string name="restore_defaults">Restaurar valores predeterminados</string>

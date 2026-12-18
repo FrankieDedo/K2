@@ -114,7 +114,7 @@ internal static class MakaluHidNative
             {
                 var devInfo = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 string? path = GetInterfacePath(devs, ref ifData, ref devInfo);
-                if (path is null) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, VID)) continue;
 
                 using var h = OpenHandle(path, throwOnFail: false, queryOnly: true);
                 if (h is null || h.IsInvalid) continue;
@@ -264,7 +264,7 @@ internal static class MakaluHidNative
             {
                 var devInfo = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 string? path = GetInterfacePath(devs, ref ifData, ref devInfo);
-                if (path is null) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, VID)) continue;
 
                 using var h = OpenHandle(path, throwOnFail: false, queryOnly: true);
                 if (h is null || h.IsInvalid) continue;
@@ -327,7 +327,7 @@ internal static class MakaluHidNative
             {
                 var devInfo = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 string? path = GetInterfacePath(devs, ref ifData, ref devInfo);
-                if (path is null || !path.ToLowerInvariant().Contains("&mi_00")) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, VID, PidMakaluMax) || !path.ToLowerInvariant().Contains("&mi_00")) continue;
 
                 using var h = OpenHandle(path, throwOnFail: false, queryOnly: true);
                 if (h is null || h.IsInvalid) continue;

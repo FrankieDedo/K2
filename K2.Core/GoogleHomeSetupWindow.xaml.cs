@@ -59,6 +59,14 @@ public partial class GoogleHomeSetupWindow : Window
     private string? _renamingId;
     private bool _autoScanDone;
 
+    /// <summary>Set once the window has closed. The WebView2 is disposed with it, but async
+    /// work started earlier (the post-login scan waits 1.5s first) still resumes afterwards:
+    /// touching the disposed view then took K2 down with an ExecutionEngineException, not a
+    /// catchable exception. Every continuation checks this before using <c>WebGh</c>.</summary>
+    private bool _closed;
+
+    private bool ViewGone => _closed || WebGh.CoreWebView2 is null;
+
     public GoogleHomeSetupWindow()
     {
         InitializeComponent();
@@ -71,6 +79,7 @@ public partial class GoogleHomeSetupWindow : Window
         GoogleHomeStore.ConnectionChanged += UpdateStateUi;
         Closed += (_, _) =>
         {
+            _closed = true;
             AppSettings.Changed -= UpdateStateUi;
             GoogleHomeStore.ConnectionChanged -= UpdateStateUi;
         };
@@ -80,9 +89,13 @@ public partial class GoogleHomeSetupWindow : Window
     private async System.Threading.Tasks.Task InitAsync()
     {
         var env = await GoogleHomeBridge.Instance.GetSharedEnvironmentAsync();
+        if (_closed) return;
         await WebGh.EnsureCoreWebView2Async(env);
+        if (ViewGone) return;
         await WebGh.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(GoogleHomeJs.Helpers);
+        if (ViewGone) return;
         await WebGh.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(GoogleHomeFoyer.Helpers);
+        if (ViewGone) return;
         WebGh.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
         WebGh.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
         // Navigating straight to home.google.com already drops an unauthenticated session
@@ -93,7 +106,7 @@ public partial class GoogleHomeSetupWindow : Window
 
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (_autoScanDone) return;
+        if (_autoScanDone || ViewGone) return;
         if (!e.IsSuccess) return;
         if (!Uri.TryCreate(WebGh.CoreWebView2.Source, UriKind.Absolute, out var uri)) return;
         if (!uri.Host.EndsWith("home.google.com", StringComparison.OrdinalIgnoreCase)) return;
@@ -188,7 +201,7 @@ public partial class GoogleHomeSetupWindow : Window
         BtnForceRefresh.IsEnabled = false;
         try
         {
-            if (WebGh.CoreWebView2 is null) return;
+            if (ViewGone) return;
             // If the shared view has wandered off home.google.com (e.g. left mid-debug on a
             // device's own sub-page), bring it back before scanning — the card list only
             // exists on the main Devices/Automations pages.
@@ -197,6 +210,7 @@ public partial class GoogleHomeSetupWindow : Window
             {
                 await NavigateWebAsync("https://home.google.com/");
             }
+            if (ViewGone) return;
             await RunAutoImportAsync();
         }
         finally
@@ -220,12 +234,12 @@ public partial class GoogleHomeSetupWindow : Window
             _autoScanDone = false;
             RefreshBindingsList();
 
-            if (WebGh.CoreWebView2 is not null)
+            if (!ViewGone)
                 await NavigateWebAsync("https://accounts.google.com/Logout");
 
             // Lands back on Google's login page (home.google.com redirects there in-place when
             // signed out) so the user can reconnect without closing/reopening this window.
-            if (WebGh.CoreWebView2 is not null)
+            if (!ViewGone)
                 await NavigateWebAsync("https://home.google.com/");
         }
         finally
@@ -255,10 +269,12 @@ public partial class GoogleHomeSetupWindow : Window
     private async System.Threading.Tasks.Task<bool> RunAutoImportAsync()
     {
         await System.Threading.Tasks.Task.Delay(1500);
+        if (ViewGone) return false;
 
         string rawResult;
         try { rawResult = await WebGh.CoreWebView2.ExecuteScriptAsync("window.__k2gh.scanCards()"); }
         catch (Exception ex) { GoogleHomeBridge.Say("scan: script failed — " + ex.Message); return false; }
+        if (_closed) return false;
 
         string json;
         try { json = JsonSerializer.Deserialize<string>(rawResult) ?? "[]"; }
@@ -270,7 +286,7 @@ public partial class GoogleHomeSetupWindow : Window
         items ??= Array.Empty<ScanResultItem>();
 
         string path = "";
-        if (WebGh.CoreWebView2 is not null && Uri.TryCreate(WebGh.CoreWebView2.Source, UriKind.Absolute, out var uri))
+        if (!ViewGone && Uri.TryCreate(WebGh.CoreWebView2.Source, UriKind.Absolute, out var uri))
             path = uri.PathAndQuery + uri.Fragment;
 
         var (added, updated, removed) = GoogleHomeStore.ReconcileScan(
@@ -288,6 +304,7 @@ public partial class GoogleHomeSetupWindow : Window
                                  + $"{added} added, {updated} updated, {removed} removed");
 
         await CacheIconsAsync(items.Select(i => i.IconName));
+        if (_closed) return removed >= 0;
 
         RefreshBindingsList();
         return removed >= 0;
@@ -306,7 +323,7 @@ public partial class GoogleHomeSetupWindow : Window
             .Where(n => !string.IsNullOrEmpty(n) && GoogleHomeIconCatalog.TryGetCachedPng(n) is null)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (missing.Count == 0) return;
+        if (missing.Count == 0 || ViewGone) return;
 
         string rawResult;
         try

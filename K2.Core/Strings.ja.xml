@@ -412,6 +412,8 @@
   <string name="settings_debug_update_hint">デバッグ: 更新チェックはこの K2-X.Y.Z.zip（build-installer.bat で作成）を最新リリースとして読み込みます。更新ボタンはこのファイルで通常の自動更新を実行します。</string>
   <string name="update_notify_title">K2 の更新があります</string>
   <string name="update_notify_body">バージョン {0} が利用できます。ここをクリックして設定を開き、インストールしてください。</string>
+  <string name="googlehome_expired_title">Google Home からサインアウトしました</string>
+  <string name="googlehome_expired_body">Google のセッションが期限切れのため、Google Home キーは動作しません。ここをクリックして再度サインインしてください。</string>
   <!-- デフォルトに戻す -->
   <string name="settings_danger_zone">危険な操作</string>
   <string name="restore_defaults">デフォルトに戻す</string>

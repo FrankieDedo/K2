@@ -55,8 +55,14 @@ internal static class DpHidNative
 
     /// <summary>Enumerates connected DisplayPads, grouped per physical device and
     /// sorted by GroupKey so IDs stay stable across sessions.</summary>
+    // The scan runs every ~2s: log the interface list only when it changes, or the
+    // log fills with identical lines (a 50-min session hit ~9000 of them).
+    private static string _lastScanLog = "";
+    private static readonly object _scanLogLock = new();
+
     public static List<PadInterfaces> Enumerate(Action<string>? log = null)
     {
+        var scanLines = log is null ? null : new List<string>();
         var groups = new Dictionary<string, PadInterfaces>(StringComparer.OrdinalIgnoreCase);
         HidD_GetHidGuid(out Guid hidGuid);
         IntPtr devs = SetupDiGetClassDevsW(ref hidGuid, null, IntPtr.Zero,
@@ -69,7 +75,7 @@ internal static class DpHidNative
             {
                 var devInfo = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 string? path = GetInterfacePath(devs, ref ifData, ref devInfo);
-                if (path is null) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, VID, PID)) continue;
 
                 // Query-only access: HidD_GetAttributes/GetPreparsedData work without
                 // GENERIC_READ/WRITE, and this never fails with ACCESS_DENIED on busy devices.
@@ -113,10 +119,26 @@ internal static class DpHidNative
                         g.CmdInLen = caps.InputReportByteLength;
                     }
                 }
-                log?.Invoke($"[DpNative] HID {lower[..Math.Min(70, lower.Length)]}… out={caps.OutputReportByteLength} in={caps.InputReportByteLength} key={key}");
+                scanLines?.Add($"[DpNative] HID {lower[..Math.Min(70, lower.Length)]}… out={caps.OutputReportByteLength} in={caps.InputReportByteLength} key={key}");
             }
         }
         finally { SetupDiDestroyDeviceInfoList(devs); }
+
+        if (log is not null && scanLines is not null)
+        {
+            string sig = string.Join("\n", scanLines);
+            bool changed;
+            lock (_scanLogLock)
+            {
+                changed = sig != _lastScanLog;
+                if (changed) _lastScanLog = sig;
+            }
+            if (changed)
+            {
+                if (scanLines.Count == 0) log("[DpNative] HID scan: no DisplayPad interfaces");
+                foreach (var line in scanLines) log(line);
+            }
+        }
 
         return groups.Values
             .Where(g => g.CmdPath is not null && g.DisplayPath is not null)

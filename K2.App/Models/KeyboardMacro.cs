@@ -204,10 +204,24 @@ public enum MacroDelay
 }
 
 /// <summary>Complete macro definition.</summary>
-public sealed class MacroDefinition
+public sealed class MacroDefinition : System.ComponentModel.INotifyPropertyChanged
 {
     public int Id { get; set; }
-    public string Name { get; set; } = "";
+
+    private string _name = "";
+    /// <summary>Notifies so the macro library list (DisplayMemberPath="Name") follows a rename.</summary>
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            if (_name == value) return;
+            _name = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Name)));
+        }
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public bool RecordMouse { get; set; } = true;
     public bool RecordKeyboard { get; set; } = true;
 

@@ -413,6 +413,8 @@ Polub oraz Dodaj/Usuń z playlisty NIE są dostępne: Spotify blokuje endpointy 
   <string name="settings_debug_update_hint">Debug: sprawdzanie aktualizacji odczytuje ten K2-X.Y.Z.zip (z build-installer.bat) jak najnowsze wydanie. Przycisk aktualizacji uruchamia z nim zwykłą samoaktualizację.</string>
   <string name="update_notify_title">Dostępna aktualizacja K2</string>
   <string name="update_notify_body">Wersja {0} jest dostępna. Kliknij tutaj, aby otworzyć ustawienia i ją zainstalować.</string>
+  <string name="googlehome_expired_title">Wylogowano z Google Home</string>
+  <string name="googlehome_expired_body">Sesja Google wygasła, więc klawisze Google Home nie działają. Kliknij tutaj, aby zalogować się ponownie.</string>
   <!-- Przywracanie domyślnych -->
   <string name="settings_danger_zone">Strefa zagrożenia</string>
   <string name="restore_defaults">Przywróć domyślne</string>

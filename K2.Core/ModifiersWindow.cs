@@ -25,11 +25,19 @@ public sealed class ModifierImageContext
     public Func<string, string?, string?>? RenderActionIcon { get; init; }
     /// <summary>Right-hand modifiers have their own pictures (see KeyIconSpec.ModifierRightSeparate).</summary>
     public bool RightSeparate { get; set; }
+    /// <summary>Per-modifier rotation chosen with "Edit icon" (modifier → 0/90/180/270);
+    /// a modifier with no entry follows <see cref="KeyRotation"/>.</summary>
+    public Dictionary<string, int> Rotations { get; set; } = new();
+    /// <summary>The key's own picture rotation, which modifier pictures follow by default.</summary>
+    public int KeyRotation { get; init; }
+
+    public int RotationOf(string mod) => Rotations.TryGetValue(mod, out int d) ? d : KeyRotation;
 
     public ModifierImageContext Clone() => new()
     {
         Images = new Dictionary<string, string>(Images), IconSize = IconSize, OutputDir = OutputDir,
         RenderActionIcon = RenderActionIcon, RightSeparate = RightSeparate,
+        Rotations = new Dictionary<string, int>(Rotations), KeyRotation = KeyRotation,
     };
 }
 
@@ -64,7 +72,7 @@ public sealed class ModifiersWindow : Window
         _images = images;
         _host = host;
         Title = Loc.Get("dp_mod_icons");
-        Width = images is null ? 560 : 820;
+        Width = images is null ? 560 : 920;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -127,6 +135,7 @@ public sealed class ModifiersWindow : Window
             if (chk.IsChecked == true && (separate || !TriggerPayload.IsRight(mod))) continue;
             _trigger?.Mods.RemoveAll(m => string.Equals(m.Modifier, mod, StringComparison.OrdinalIgnoreCase));
             _images?.Images.Remove(mod);
+            _images?.Rotations.Remove(mod);
         }
     }
 
@@ -144,7 +153,7 @@ public sealed class ModifiersWindow : Window
         Border? thumb = null;
         if (_images is not null)
         {
-            img = new Image { Stretch = Stretch.Uniform };
+            img = new Image { Stretch = Stretch.Uniform, LayoutTransform = new RotateTransform() };
             thumb = new Border
             {
                 Width = 48, Height = 48, CornerRadius = new CornerRadius(6), Background = Brushes.Black,
@@ -165,13 +174,15 @@ public sealed class ModifiersWindow : Window
         var actionText = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         action.Content = actionText;
         buttons.Children.Add(action);
-        Button? pick = null, emoji = null;
+        Button? pick = null, emoji = null, edit = null;
         if (_images is not null)
         {
             pick = Btn(Loc.Get("dp_load_image"));
             emoji = Btn(Loc.Get("dp_emoji_image"));
+            edit = Btn(Loc.Get("dp_add_text"));
             buttons.Children.Add(pick);
             buttons.Children.Add(emoji);
+            buttons.Children.Add(edit);
         }
         var clear = Btn(Loc.Get("dp_mod_icons_clear"));
         buttons.Children.Add(clear);
@@ -183,11 +194,16 @@ public sealed class ModifiersWindow : Window
             var a = Current();
             actionText.Text = a is null ? Loc.Get("dp_mod_action") : ActionTypeHelper.ListSummary(a.Type, a.Value);
             action.ToolTip = a is null ? (_trigger is null ? Loc.Get("dp_mod_no_actions") : null) : actionText.Text;
-            if (img is not null) img.Source = _images!.Images.TryGetValue(mod, out var p) ? LoadThumb(p) : null;
+            if (img is not null)
+            {
+                img.Source = _images!.Images.TryGetValue(mod, out var p) ? LoadThumb(p) : null;
+                ((RotateTransform)img.LayoutTransform).Angle = _images.RotationOf(mod);
+            }
             bool on = chk.IsChecked == true;
             action.IsEnabled = on && _trigger is not null;
             if (pick is not null) pick.IsEnabled = on;
             if (emoji is not null) emoji.IsEnabled = on;
+            if (edit is not null) edit.IsEnabled = on && _images!.Images.TryGetValue(mod, out var ep) && File.Exists(ep);
             clear.IsEnabled = on && (a is not null || _images?.Images.ContainsKey(mod) == true);
             if (thumb is not null) thumb.Opacity = on ? 1.0 : 0.4;
         }
@@ -196,6 +212,7 @@ public sealed class ModifiersWindow : Window
         {
             if (_images is null) return;
             if (path is null) _images.Images.Remove(mod); else _images.Images[mod] = path;
+            _images.Rotations.Remove(mod);   // a new picture starts back on the key's rotation
             if (auto) _autoImage.Add(mod); else _autoImage.Remove(mod);
         }
 
@@ -257,6 +274,24 @@ public sealed class ModifiersWindow : Window
                 if (picker.ShowDialog() != true || picker.SelectedEmoji is null) return;
                 if (EmojiGlyphRenderer.RenderToCache(picker.SelectedEmoji, _images!.IconSize, "K2.DisplayPad\\emoji_icons") is string png)
                     SetImage(png, auto: false);
+                Show();
+            };
+        if (edit is not null)
+            edit.Click += (_, _) =>
+            {
+                // The usual "Edit icon" popup on the modifier's picture: rotation, plus text
+                // over it. An empty text keeps the picture as it is (only the rotation changes).
+                if (!_images!.Images.TryGetValue(mod, out var cur) || !File.Exists(cur)) return;
+                var dlg = new TextIconDialog(_images.IconSize, cur, new KeyIconSpec { DefaultIcon = false }, null,
+                    initialRotation: _images.RotationOf(mod)) { Owner = this };
+                if (dlg.ShowDialog() != true) return;
+                if (!string.IsNullOrWhiteSpace(dlg.EnteredText) && dlg.NewImagePath is string np && File.Exists(np))
+                {
+                    _images.Images[mod] = np;
+                    _autoImage.Remove(mod);
+                }
+                if (dlg.ResultRotation == _images.KeyRotation) _images.Rotations.Remove(mod);
+                else _images.Rotations[mod] = dlg.ResultRotation;
                 Show();
             };
         clear.Click += (_, _) =>

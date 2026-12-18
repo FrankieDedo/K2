@@ -411,6 +411,8 @@
   <string name="settings_debug_update_hint">디버그: 업데이트 확인이 이 K2-X.Y.Z.zip(build-installer.bat에서 생성)을 최신 릴리스처럼 읽습니다. 업데이트 버튼은 이 파일로 일반 자동 업데이트를 실행합니다.</string>
   <string name="update_notify_title">K2 업데이트 사용 가능</string>
   <string name="update_notify_body">버전 {0}을(를) 사용할 수 있습니다. 여기를 클릭하여 설정을 열고 설치하세요.</string>
+  <string name="googlehome_expired_title">Google Home 로그아웃됨</string>
+  <string name="googlehome_expired_body">Google 세션이 만료되어 Google Home 키가 작동하지 않습니다. 여기를 클릭하여 다시 로그인하세요.</string>
   <!--기본값 복원-->
   <string name="settings_danger_zone">위험 구역</string>
   <string name="restore_defaults">기본값 복원</string>
