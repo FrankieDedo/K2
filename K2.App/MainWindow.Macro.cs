@@ -352,14 +352,8 @@ public partial class MainWindow
         if (_macroLoading) return;
         var m = SelectedMacro;
         if (m is null) return;
+        // MacroDefinition.Name raises PropertyChanged, so the library list updates in place.
         m.Name = TxtMacroName.Text;
-        // Update display in the list
-        int idx = LbMacros.SelectedIndex;
-        if (idx >= 0)
-        {
-            _macros[idx] = m; // trigger refresh
-            LbMacros.SelectedIndex = idx;
-        }
         SaveCurrentMacro();
         RefreshMacroAssignments();
     }

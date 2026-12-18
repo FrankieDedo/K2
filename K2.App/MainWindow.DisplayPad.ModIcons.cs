@@ -102,6 +102,14 @@ public partial class MainWindow
                         k => imgs.TryGetValue(k, out var f) && File.Exists(f)) is not string mod) continue;
                 string path = imgs[mod];
                 if (DpKeyOwnedByOverlay(id, r.ButtonIndex, r.ImagePath)) continue;
+                // Turned like the key's own picture (or as chosen in the popup's "Edit icon");
+                // the pad's rotation is added on upload, as for every key.
+                int rot = spec.ModifierRotation(mod);
+                if (rot != 0)
+                {
+                    try { path = DpKeyConfigDialog.ApplyUserRotation(path, rot); }
+                    catch (Exception ex) { DpLogAsync($"[DpModIcons] rotate {rot} failed: {ex.Message}"); }
+                }
                 want[r.ButtonIndex] = path;
             }
         }

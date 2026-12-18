@@ -30,6 +30,8 @@ public partial class DpKeyConfigDialog
         OutputDir = MainWindow.DpAutoIconDir,
         RenderActionIcon = (t, v) => DpDefaultIconRenderer.Render(t, v, new KeyIconSpec(), null, DpHidNative.IconSize),
         RightSeparate = _spec.ModifierRightSeparate,
+        Rotations = _spec.ModifierRotations is null ? new Dictionary<string, int>() : new Dictionary<string, int>(_spec.ModifierRotations),
+        KeyRotation = _rotation,
     };
 
     /// <summary>Writes back pictures edited in a shared popup.</summary>
@@ -38,6 +40,7 @@ public partial class DpKeyConfigDialog
         if (ctx is null) return;
         _spec.ModifierImages = ctx.Images.Count == 0 ? null : new Dictionary<string, string>(ctx.Images);
         _spec.ModifierRightSeparate = ctx.RightSeparate;
+        _spec.ModifierRotations = ctx.Rotations.Count == 0 ? null : new Dictionary<string, int>(ctx.Rotations);
         UpdateModifierIconsButton();
     }
 

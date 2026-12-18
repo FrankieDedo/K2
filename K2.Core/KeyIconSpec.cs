@@ -101,6 +101,15 @@ public sealed class KeyIconSpec
     /// ("rctrl"…); off = they show the left ones'. Mirrors <see cref="TriggerPayload.RightSeparate"/>.</summary>
     public bool ModifierRightSeparate { get; set; }
 
+    /// <summary>Per-modifier rotation (0/90/180/270) chosen with "Edit icon" in the Modifiers
+    /// popup. A modifier with no entry follows the key's own <see cref="Rotation"/>, so its
+    /// picture turns like the key's. Applied at upload time, on top of the pad's rotation.</summary>
+    public System.Collections.Generic.Dictionary<string, int>? ModifierRotations { get; set; }
+
+    /// <summary>Rotation a modifier picture is shown with (see <see cref="ModifierRotations"/>).</summary>
+    public int ModifierRotation(string mod) =>
+        ModifierRotations is { } r && r.TryGetValue(mod, out int d) ? d : Rotation;
+
     // -----------------------------------------------------------------
     // Serialization — one JSON blob stored in a single DB column, so adding a field later
     // needs no schema migration.

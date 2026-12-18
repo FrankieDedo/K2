@@ -3,7 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -70,6 +72,42 @@ public sealed class GoogleHomeBridge
 
     private GoogleHomeBridge() { }
 
+    /// <summary>Raised (from whatever thread noticed it) when the hidden view finds the Google
+    /// session gone — home.google.com bounced it to the sign-in page. Fires once per transition:
+    /// the account is also marked disconnected (<see cref="GoogleHomeStore.Disconnect"/>), so it
+    /// only fires again after a fresh login. K2.App turns it into a tray notification.</summary>
+    public static event Action? SessionExpired;
+
+    /// <summary>True when the view sits on Google's sign-in page instead of home.google.com,
+    /// i.e. the saved login expired or was revoked. In that case the account is flagged as
+    /// disconnected (the keys' warning triangles light up) and <see cref="SessionExpired"/>
+    /// fires. Only accounts.google.com counts: an offline boot leaves the view on an error
+    /// page for home.google.com itself, which is not a lost login.</summary>
+    private static bool CheckSessionExpired(WebView2 view)
+    {
+        if (!Uri.TryCreate(view.CoreWebView2?.Source, UriKind.Absolute, out var uri)
+            || !uri.Host.Equals("accounts.google.com", StringComparison.OrdinalIgnoreCase))
+            return false;
+        MarkSessionExpired();
+        return true;
+    }
+
+    /// <summary>True when the hidden view currently sits on home.google.com. After an expired
+    /// session it stays parked on accounts.google.com until something navigates it again —
+    /// and a later sign-in (in the setup window, same cookies) does not move it — so callers
+    /// must not trust <see cref="_currentPath"/> alone.</summary>
+    private static bool IsOnHomePage(WebView2 view)
+        => Uri.TryCreate(view.CoreWebView2?.Source, UriKind.Absolute, out var uri)
+           && uri.Host.EndsWith("home.google.com", StringComparison.OrdinalIgnoreCase);
+
+    private static void MarkSessionExpired()
+    {
+        if (!GoogleHomeStore.IsConnected) return;
+        Say("Google session expired (redirected to the sign-in page) — marking Google Home as disconnected");
+        GoogleHomeStore.Disconnect();
+        SessionExpired?.Invoke();
+    }
+
     private CoreWebView2Environment? _environment;
     private Task<CoreWebView2Environment>? _environmentTask;
 
@@ -126,6 +164,7 @@ public sealed class GoogleHomeBridge
                 .FirstOrDefault() ?? "/";
             await NavigateAsync(view, "https://home.google.com" + path);
             _currentPath = path;
+            if (CheckSessionExpired(view)) return;
             if (path != "/") await Task.Delay(1500);
         }
         catch (Exception ex)
@@ -163,10 +202,15 @@ public sealed class GoogleHomeBridge
                 return;
             }
 
-            if (!string.Equals(_currentPath, binding.PagePath, StringComparison.Ordinal))
+            if (!string.Equals(_currentPath, binding.PagePath, StringComparison.Ordinal) || !IsOnHomePage(view))
             {
                 await NavigateAsync(view, "https://home.google.com" + binding.PagePath);
                 _currentPath = binding.PagePath;
+                if (CheckSessionExpired(view))
+                {
+                    log($"[EXEC] googlehome -> {binding.Name}: Google session expired — reopen \"Manage Google Home devices\" and sign in again");
+                    return;
+                }
                 // NavigationCompleted only means the top-level document loaded — this is an
                 // Angular SPA that fetches the automations/devices list asynchronously
                 // afterward, so the very first trigger right after a fresh navigation would
@@ -233,7 +277,7 @@ public sealed class GoogleHomeBridge
     /// endpoint is CORS-restricted to that origin and needs its cookies.</summary>
     private async Task TriggerFoyerAsync(WebView2 view, GoogleHomeBinding binding, Action<string> log)
     {
-        if (_currentPath is null)
+        if (_currentPath is null || !IsOnHomePage(view))
         {
             await NavigateAsync(view, "https://home.google.com/");
             _currentPath = "/";
@@ -244,6 +288,7 @@ public sealed class GoogleHomeBridge
         if (!Uri.TryCreate(view.CoreWebView2.Source, UriKind.Absolute, out var uri)
             || !uri.Host.EndsWith("home.google.com", StringComparison.OrdinalIgnoreCase))
         {
+            CheckSessionExpired(view);
             log($"[EXEC] googlehome -> {binding.Name}: not signed in (the session landed on \"{uri?.Host}\") — reopen \"Manage Google Home devices\" and sign in again");
             return;
         }
@@ -282,6 +327,7 @@ public sealed class GoogleHomeBridge
                     log($"[EXEC] googlehome -> {binding.Name}");
                     break;
                 case "noauth":
+                    MarkSessionExpired();
                     log($"[EXEC] googlehome -> {binding.Name}: SAPISID cookie missing — the Google session expired, sign in again from \"Manage Google Home devices\"");
                     break;
                 case "http":
@@ -352,6 +398,16 @@ public sealed class GoogleHomeBridge
             ShowActivated = false,
         };
 
+        // Off-screen is not enough to keep it out of Alt+Tab / Task View, where it showed up as
+        // an empty "K2" window holding the Google page. A tool window is never listed there;
+        // NOACTIVATE keeps it from ever taking focus. Set before Show() maps the window.
+        _hiddenWindow.SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(_hiddenWindow).Handle;
+            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+            SetWindowLong(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
+        };
+
         _triggerView = new WebView2();
         _hiddenWindow.Content = _triggerView;
         _hiddenWindow.Show();
@@ -363,6 +419,14 @@ public sealed class GoogleHomeBridge
         _triggerView.CoreWebView2.WebMessageReceived += OnTriggerMessageReceived;
         return _triggerView;
     }
+
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_APPWINDOW = 0x00040000;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
     /// <summary>Navigate and wait for the load to finish. Bounded by
     /// <see cref="NavigateTimeout"/>: NavigationCompleted is not guaranteed to fire for every

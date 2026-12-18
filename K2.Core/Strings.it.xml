@@ -594,6 +594,8 @@ Mi piace e Aggiungi/Rimuovi dalla playlist NON sono disponibili: Spotify blocca 
   <string name="settings_debug_update_hint">Debug: il controllo aggiornamenti legge questo K2-X.Y.Z.zip (da build-installer.bat) come se fosse l'ultima release. Il pulsante di aggiornamento esegue poi il normale self-update con quel file.</string>
   <string name="update_notify_title">Aggiornamento K2 disponibile</string>
   <string name="update_notify_body">È disponibile la versione {0}. Clicca qui per aprire le impostazioni e installarla.</string>
+  <string name="googlehome_expired_title">Google Home disconnesso</string>
+  <string name="googlehome_expired_body">La sessione Google è scaduta: i tasti Google Home non funzionano. Clicca qui per accedere di nuovo.</string>
   <string name="settings_danger_zone">Zona pericolosa</string>
   <string name="restore_defaults">Ripristina predefiniti</string>
   <string name="restore_defaults_profile_confirm">Ripristinare il profilo '{0}' ai valori predefiniti di K2 su questo dispositivo (tasti assegnati, illuminazione e impostazioni, dove applicabile)? L'operazione non può essere annullata.</string>

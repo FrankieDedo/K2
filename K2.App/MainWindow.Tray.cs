@@ -49,7 +49,10 @@ public partial class MainWindow
         if (icon is not null) _trayIcon.Icon = icon;
         _trayIcon.Visible = true;
         _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
-        _trayIcon.BalloonClick += (_, _) => OpenSettingsFromNotification();
+        // One balloon at a time, so the click goes wherever the last one shown points.
+        _trayIcon.BalloonClick += (_, _) => (_balloonClickAction ?? OpenSettingsFromNotification)();
+        K2.Core.Services.GoogleHomeBridge.SessionExpired += () =>
+            Dispatcher.BeginInvoke(ShowGoogleHomeExpiredNotification);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(Loc.Get("tray_show"), null, (_, _) => RestoreFromTray());
@@ -109,6 +112,7 @@ public partial class MainWindow
     /// missed toast should never be the only way to learn about an update.</summary>
     internal void ShowUpdateNotification(string version)
     {
+        _balloonClickAction = OpenSettingsFromNotification;
         _trayIcon?.ShowBalloon(
             Loc.Get("update_notify_title"),
             Loc.Get("update_notify_body", version));
@@ -124,6 +128,29 @@ public partial class MainWindow
             RestoreFromTray();
             BtnSettingsTab_Click(this, new RoutedEventArgs());
             GbAppUpdate.BringIntoView();
+        });
+    }
+
+    private System.Action? _balloonClickAction;
+
+    /// <summary>The hidden Google Home view found the saved login gone (see
+    /// GoogleHomeBridge.SessionExpired): Google Home keys do nothing until the user signs in
+    /// again, so say so instead of leaving them silently dead. Clicking it opens the sign-in
+    /// window directly.</summary>
+    private void ShowGoogleHomeExpiredNotification()
+    {
+        _balloonClickAction = OpenGoogleHomeFromNotification;
+        _trayIcon?.ShowBalloon(
+            Loc.Get("googlehome_expired_title"),
+            Loc.Get("googlehome_expired_body"));
+    }
+
+    private void OpenGoogleHomeFromNotification()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            RestoreFromTray();
+            new K2.Core.GoogleHomeSetupWindow { Owner = this }.ShowDialog();
         });
     }
 

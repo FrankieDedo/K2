@@ -414,6 +414,8 @@ J'aime et Ajouter/Retirer de la playlist ne sont PAS disponibles : Spotify bloqu
   <string name="settings_debug_update_hint">Débogage : la vérification des mises à jour lit ce K2-X.Y.Z.zip (de build-installer.bat) comme s'il s'agissait de la dernière version. Le bouton de mise à jour lance alors la mise à jour automatique normale.</string>
   <string name="update_notify_title">Mise à jour K2 disponible</string>
   <string name="update_notify_body">La version {0} est disponible. Cliquez ici pour ouvrir les paramètres et l'installer.</string>
+  <string name="googlehome_expired_title">Google Home déconnecté</string>
+  <string name="googlehome_expired_body">Votre session Google a expiré, les touches Google Home ne fonctionnent plus. Cliquez ici pour vous reconnecter.</string>
   <!-- Restaurer les valeurs par défaut -->
   <string name="settings_danger_zone">Zone dangereuse</string>
   <string name="restore_defaults">Restaurer les valeurs par défaut</string>

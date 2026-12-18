@@ -413,6 +413,8 @@
   <string name="settings_debug_update_hint">调试：更新检查会把这个 K2-X.Y.Z.zip（由 build-installer.bat 生成）当作最新版本读取。更新按钮会用它执行常规的自动更新。</string>
   <string name="update_notify_title">K2 有可用更新</string>
   <string name="update_notify_body">版本 {0} 已可用。点击此处打开设置并安装。</string>
+  <string name="googlehome_expired_title">Google Home 已退出登录</string>
+  <string name="googlehome_expired_body">你的 Google 会话已过期，Google Home 按键将无法使用。点击此处重新登录。</string>
   <!-- 恢复默认设置 -->
   <string name="settings_danger_zone">危险区域</string>
   <string name="restore_defaults">恢复默认设置</string>

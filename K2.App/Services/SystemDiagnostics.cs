@@ -73,7 +73,7 @@ internal static class SystemDiagnostics
             for (uint i = 0; SetupDiEnumDeviceInterfaces(devs, IntPtr.Zero, ref hidGuid, i, ref ifData); i++)
             {
                 string? path = GetInterfacePath(devs, ref ifData);
-                if (path is null) continue;
+                if (path is null || !HidPathFilter.MaybeMatches(path, MountainVID)) continue;
 
                 using var qh = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero,
                                             OPEN_EXISTING, 0, IntPtr.Zero);

@@ -411,6 +411,8 @@ Gosto e Adicionar/Remover da playlist NAO estao disponiveis: o Spotify bloqueia 
   <string name="settings_debug_update_hint">Depuração: a verificação de atualizações lê este K2-X.Y.Z.zip (do build-installer.bat) como se fosse a versão mais recente. O botão de atualizar executa com ele a autoatualização normal.</string>
   <string name="update_notify_title">Atualização do K2 disponível</string>
   <string name="update_notify_body">A versão {0} está disponível. Clica aqui para abrir as definições e instalá-la.</string>
+  <string name="googlehome_expired_title">Sessão do Google Home terminada</string>
+  <string name="googlehome_expired_body">A tua sessão Google expirou e as teclas do Google Home não funcionam. Clica aqui para iniciares sessão novamente.</string>
   <!-- Restaurar predefinições -->
   <string name="settings_danger_zone">Zona de perigo</string>
   <string name="restore_defaults">Restaurar predefinições</string>
