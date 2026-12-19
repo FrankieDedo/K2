@@ -46,6 +46,9 @@ public partial class TextIconDialog : Window
     /// SAVED file (<see cref="BtnOk_Click"/>) always renders at <see cref="_size"/>, unaffected.</summary>
     private readonly int _previewSize;
     private readonly string? _baseImagePath;
+    /// <summary>True when a CropEditor viewport sits under the preview and already shows the
+    /// picture — only then can a text-less preview be left empty.</summary>
+    private readonly bool _hasCropViewport;
     /// <summary>Caller-owned "get the current cropped source" callback (typically
     /// <c>CropEditor.GetResultPath</c>) — used instead of the static <see cref="_baseImagePath"/>
     /// for "on top of image" text compositing once an interactive crop editor is embedded here,
@@ -149,6 +152,7 @@ public partial class TextIconDialog : Window
         string? initialText = spec.Text;
 
         _size = size;
+        _hasCropViewport = cropViewport is not null;
         _previewSize = cropViewport is not null ? Math.Max(size, (int)Math.Round(cropViewport.Width)) : size;
         _baseImagePath = !string.IsNullOrEmpty(baseImagePath) && File.Exists(baseImagePath) ? baseImagePath : null;
         RbBgImage.IsEnabled = _baseImagePath is not null || _getCroppedImagePath is not null;
@@ -488,7 +492,10 @@ public partial class TextIconDialog : Window
         // though the CropEditor's own live viewport renders it crisp).
         if (string.IsNullOrWhiteSpace(TxtInput.Text) && UseImageBackground)
         {
-            ImgPreview.Source = null;
+            // Without a crop viewport underneath (e.g. "Edit icon" on a modifier image) nothing
+            // else shows the picture: display it as is, otherwise the preview stays blank.
+            string? baseImg = _hasCropViewport ? null : CurrentBaseImagePath();
+            ImgPreview.Source = baseImg is not null && File.Exists(baseImg) ? LoadUnlocked(baseImg) : null;
             return;
         }
 
